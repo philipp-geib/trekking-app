@@ -16,6 +16,8 @@ export type LiveNote = {
   image?: string;
   progress?: number | null;
   chip?: string;
+  /** in der App gewählte Farbe: Kachel hinter Figur/Pfeil und Akzent */
+  color?: string;
 };
 
 type Mod = { show: (n: LiveNote) => boolean };

@@ -21,6 +21,8 @@ export type NavMsg = {
   startedAt?: number;
   /** pausiert seit (ms) */
   pausedAt?: number | null;
+  /** in der App gewählte Farbe (Live-Aktivität / Android-Mitteilung) */
+  color?: string;
   route?: { id: string; points: [number, number][]; cumulative: number[]; length: number } | null;
 };
 
@@ -43,7 +45,7 @@ export function setNav(m: NavMsg) {
   }
   const en = m.lang === 'en';
   const withRoute = !!m.route && m.route.points.length > 1;
-  activityTour({ sport: m.sport ?? 'wandern', label: m.sportLabel ?? 'Tour', startedAt: m.startedAt ?? Date.now(), pausedAt: m.pausedAt ?? null, en }, withRoute);
+  activityTour({ sport: m.sport ?? 'wandern', label: m.sportLabel ?? 'Tour', startedAt: m.startedAt ?? Date.now(), pausedAt: m.pausedAt ?? null, en, color: m.color ?? '#438482' }, withRoute);
   if (!m.route || !withRoute) {
     nav = null;
     return;

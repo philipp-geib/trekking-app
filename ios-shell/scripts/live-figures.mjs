@@ -1,5 +1,5 @@
 // Figur der Sportart (wie die Animation in der Navigation, app/src/lib/sportPose.ts) als Bilder für die Live-Aktivität:
-// je Bewegung 8 Phasen, hell auf Teal, transparent, je ≤ 4 KB (Grenze von iOS). Echte Animation erlaubt iOS dort nicht –
+// je Bewegung 8 Phasen, weiß (Abstufungen per Deckkraft – Hintergrund = gewählte App-Farbe), transparent; dazu je Bewegung das Icon (ico-*), je ≤ 4 KB (Grenze von iOS). Echte Animation erlaubt iOS dort nicht –
 // die Hülle wechselt das Bild bei jeder ohnehin fälligen Aktualisierung (src/activity.ts), pausiert = Phase 0 (Ruhepose).
 // Aufruf (aus app/, braucht Playwright + python3 mit Pillow):
 //   node --experimental-strip-types --no-warnings ../ios-shell/scripts/live-figures.mjs [--preview <png>]
@@ -11,12 +11,13 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { sportPose, MOTION, REST, GROUND } = await import(path.join(here, '../../app/src/lib/sportPose.ts'));
+const { sportPose, iconShapes, MOTION, REST, GROUND, ICON_BOX } = await import(path.join(here, '../../app/src/lib/sportPose.ts'));
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 export const FRAMES = 8;
 const W = 56, H = 46, SCALE = 3;
-const COLOR = '#ffffff', GEAR = '#bfe0dd', NEAR = '#e2efee';
+// nur Weiß in Abstufungen (Deckkraft) → passt auf jede gewählte App-Farbe
+const COLOR = '#ffffff', GEAR = 'rgba(255,255,255,0.72)', NEAR = 'rgba(255,255,255,0.86)';
 const OUT = path.join(here, '..', 'assets', 'liveActivity');
 
 function svg(pose) {
@@ -40,6 +41,29 @@ function svg(pose) {
     fixed + (pose.tf ? `<g transform="${pose.tf}">${parts}</g>` : parts) + `</g></svg>`;
 }
 
+/** Sportart-Icon (Standbild wie SportGlyph in der App): weiß, quadratisch – iOS färbt es als Vorlage */
+function iconSvg(m, px) {
+  const pose = iconShapes(m);
+  const [x, y, box] = ICON_BOX[m];
+  const minW = (1.45 * box) / 24;
+  const el = (sh) => {
+    const o = sh.ic ? sh.o : sh.o != null && sh.o < 1 ? Math.max(sh.o, 0.6) : undefined;
+    const op = o != null ? ` opacity="${o}"` : '';
+    return sh.fill ? `<path d="${sh.d}" fill="#fff"${op}/>` : `<path d="${sh.d}" fill="none" stroke="#fff" stroke-width="${Math.max(sh.w ?? 1, sh.thin ? minW * 0.62 : minW)}" stroke-linecap="round" stroke-linejoin="round"${op}/>`;
+  };
+  const group = (items) => {
+    let out = '', run = '', far = false;
+    const flush = () => { if (run) out += `<g opacity="${far ? 0.34 : 1}">${run}</g>`; run = ''; };
+    for (const sh of items) { if (!!sh.far !== far) { flush(); far = !!sh.far; } run += el(sh); }
+    flush();
+    return out;
+  };
+  const list = pose.shapes;
+  const parts = group(list.filter((q) => !q.fixed));
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="${x} ${y} ${box} ${box}">${group(list.filter((q) => q.bg))}` +
+    `<g transform="rotate(${pose.rot} 28 29)">${group(list.filter((q) => q.fixed && !q.bg))}${pose.tf ? `<g transform="${pose.tf}">${parts}</g>` : parts}</g></svg>`;
+}
+
 const motions = [...new Set(Object.values(MOTION))];
 const preview = process.argv.includes('--preview') ? process.argv[process.argv.indexOf('--preview') + 1] : null;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'figs-'));
@@ -54,6 +78,14 @@ for (const m of motions)
     await page.screenshot({ path: f, omitBackground: true, clip: { x: 0, y: 0, width: W * SCALE, height: H * SCALE } });
     files.push(f);
   }
+const ICON = 96;
+await page.setViewportSize({ width: ICON, height: ICON });
+for (const m of motions) {
+  await page.setContent(`<html><body style="margin:0;background:transparent">${iconSvg(m, ICON)}</body></html>`);
+  const f = path.join(tmp, `ico-${m}.png`);
+  await page.screenshot({ path: f, omitBackground: true, clip: { x: 0, y: 0, width: ICON, height: ICON } });
+  if (!preview) files.push(f);
+}
 await browser.close();
 // verkleinern auf wenige Farben (≤ 4 KB), dann ablegen bzw. Vorschau auf Teal
 const py = `

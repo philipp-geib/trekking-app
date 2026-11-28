@@ -51,7 +51,7 @@ struct LiveActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: LiveActivityAttributes.self) { context in
       LiveActivityView(contentState: context.state, attributes: context.attributes)
-        .activityBackgroundTint(context.attributes.backgroundColor.map { Color(hex: $0) })
+        .activityBackgroundTint(TrekInfo(context.state).color)
         .activitySystemActionForegroundColor(Color.white)
         .applyWidgetURL(from: context.attributes.deepLinkUrl)
     } dynamicIsland: { context in
@@ -59,7 +59,7 @@ struct LiveActivityWidget: Widget {
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           Group {
-            if let fg = info.figure, !info.navigating {
+            if let fg = info.figure {
               TrekFigure(name: fg, width: 56)
             } else {
               TrekSportBadge(info: info, size: 15)
@@ -90,7 +90,7 @@ struct LiveActivityWidget: Widget {
         if let img = context.state.imageName {
           resizableImage(imageName: img).frame(maxWidth: 22, maxHeight: 22)
         } else {
-          Image(systemName: info.symbol).foregroundStyle(trekLight)
+          TrekIcon(info: info, size: 22)
         }
       } compactTrailing: {
         TrekTimer(info: info)
@@ -99,7 +99,7 @@ struct LiveActivityWidget: Widget {
           .frame(maxWidth: 58)
           .multilineTextAlignment(.trailing)
       } minimal: {
-        Image(systemName: info.symbol).foregroundStyle(trekLight)
+        TrekIcon(info: info, size: 22)
       }
     }
   }

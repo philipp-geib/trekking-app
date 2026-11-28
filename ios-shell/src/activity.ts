@@ -46,7 +46,8 @@ export function imageFor(g: Pick<Guide, 'kind' | 'side'>) {
 
 // Rahmen der Aktivität: Sportart, Start/Pause, Werte (Strecke, Auf-/Abstieg) – die eigene Ansicht (live-activity/*.swift) liest sie
 // als JSON aus dem Untertitel. Mit Tour kommt der Hinweis (Titel + Pfeil + Fortschritt) dazu.
-type Frame = { sport: string; label: string; startedAt: number; pausedAt: number | null; en: boolean };
+/** color = in der App gewählte Farbe (Design) */
+type Frame = { sport: string; label: string; startedAt: number; pausedAt: number | null; en: boolean; color: string };
 type Stats = { distance: number; up: number; down: number };
 /** chip = ganz kurz für die Statusleiste (Android 16) */
 type Hint = { title: string; image: string; progress: number; left: number; chip: string };
@@ -58,7 +59,8 @@ let hint: Hint | null = null;
  *  keine Animation – bei jeder ohnehin fälligen Aktualisierung kommt die nächste Phase (iOS blendet über), pausiert = Ruhepose */
 export const FIG_FRAMES = 8;
 let figFrame = 0;
-export const figureName = (sport: string, frame: number) => `fig-${MOTION[sport as Sport] ?? 'walk'}-${frame % FIG_FRAMES}`;
+const motionOf = (sport: string) => MOTION[sport as Sport] ?? 'walk';
+export const figureName = (sport: string, frame: number) => `fig-${motionOf(sport)}-${frame % FIG_FRAMES}`;
 
 const meters = (m: number, en: boolean) => `${Math.round(m).toLocaleString(en ? 'en-GB' : 'de-DE')} m`;
 
@@ -83,7 +85,7 @@ const clock = (ms: number) => {
 export function noteContent(f: Frame, st: Stats, h: Hint | null, frame = 0): LiveNote {
   const en = f.en, L = labels(en);
   const dist = trackDistance(st.distance, en);
-  const base = { task: TASK, startedAt: f.startedAt, pausedAt: f.pausedAt };
+  const base = { task: TASK, startedAt: f.startedAt, pausedAt: f.pausedAt, color: f.color };
   const stopped = f.pausedAt ? `${clock(f.pausedAt - f.startedAt)} · ` : '';
   if (h)
     return { ...base, title: h.title, text: `${stopped}${dist} · ${en ? `${shortDistance(h.left, en)} to go` : `noch ${shortDistance(h.left, en)}`}`, sub: f.pausedAt ? `${f.label} · ${L.paused}` : f.label, image: `arr_${h.image.replace(/-/g, '_')}`, progress: h.progress, chip: h.chip };
@@ -103,7 +105,7 @@ export function activityState(f: Frame, st: Stats, h: Hint | null, frame = 0): L
   const v = h
     ? [[trackDistance(st.distance, en), L.dist], [shortDistance(h.left, en), L.left]]
     : [[trackDistance(st.distance, en), L.dist], [meters(st.up, en), L.up], [meters(st.down, en), L.down]];
-  const subtitle = JSON.stringify({ s: f.sport, l: f.label, t: f.startedAt, z: f.pausedAt, v, ...(h ? { tl: L.time } : {}), pz: L.paused, fg: figureName(f.sport, f.pausedAt ? 0 : frame) });
+  const subtitle = JSON.stringify({ s: f.sport, l: f.label, t: f.startedAt, z: f.pausedAt, v, ...(h ? { tl: L.time } : {}), pz: L.paused, fg: figureName(f.sport, f.pausedAt ? 0 : frame), ic: `ico-${motionOf(f.sport)}`, c: f.color });
   if (!h) return { title: f.label, subtitle };
   return { title: h.title, subtitle, progressBar: { progress: h.progress }, imageName: h.image, dynamicIslandImageName: h.image };
 }

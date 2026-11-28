@@ -1,14 +1,15 @@
 // TREKKING: ersetzt die Datei aus expo-live-activity (plugins/withLiveActivityView.js).
 // Sperrbildschirm wie Komoot: Sportart + TREKKING, unsere Figur + laufende Zeit groß, darunter Strecke · Aufstieg · Abstieg.
 // Die Figur ist ein Bild je Phase – iOS erlaubt hier keine Animation, die Hülle schaltet bei jeder Aktualisierung eine Phase weiter.
-// Mit geplanter Tour statt der großen Zeit der nächste Hinweis mit Pfeil + Fortschritt, darunter Zeit · Strecke · Noch.
+// Mit geplanter Tour statt der großen Zeit der nächste Hinweis mit Pfeil (+ Figur rechts) + Fortschritt, darunter Zeit · Strecke · Noch.
+// Hintergrund = in der App gewählte Farbe (Feld `c`), Figur/Icon weiß – keine Apple-Symbole (Nutzer 28.11.: MTB sah aus wie Rennrad).
 // Die Zeit zählt iOS selbst weiter (Text(timerInterval:)) → keine Aktualisierung je Sekunde nötig (Akku).
 // Daten: JSON im Untertitel (ios-shell/src/activity.ts), Pfeil = imageName, Fortschritt = progress.
 import SwiftUI
 import WidgetKit
 
-let trekLight = Color(hex: "#9fd3cf")
-private let trekTeal = Color(hex: "#438482")
+/// Standard, falls die App keine Farbe mitschickt (Farbe = Design-Einstellung der App, Feld `c`)
+let trekTeal = Color(hex: "#438482")
 
 private struct TrekPayload: Decodable {
   /// Sportart (Schlüssel wie in app/src/lib/sport.ts) und Name in der App-Sprache
@@ -22,8 +23,11 @@ private struct TrekPayload: Decodable {
   /// Beschriftung der Zeit in der Werte-Zeile (nur mit Tour) und Text „Pausiert“
   let tl: String?
   let pz: String?
-  /// Bild der Figur (Phase der Animation, assets/liveActivity/fig-*.png)
+  /// Bild der Figur (Phase der Animation, assets/liveActivity/fig-*.png) und Icon der Sportart (ico-*.png)
   let fg: String?
+  let ic: String?
+  /// gewählte App-Farbe (#rrggbb)
+  let c: String?
 }
 
 struct TrekCell {
@@ -40,6 +44,8 @@ struct TrekInfo {
   var cells: [TrekCell] = []
   var pausedText = "Pausiert"
   var figure: String?
+  var icon: String?
+  var color = trekTeal
   let navigating: Bool
 
   init(_ state: LiveActivityAttributes.ContentState) {
@@ -54,21 +60,11 @@ struct TrekInfo {
     pausedAt = p.z.map { Date(timeIntervalSince1970: $0 / 1000) }
     if let pz = p.pz { pausedText = pz }
     figure = p.fg
+    icon = p.ic
+    if let c = p.c { color = Color(hex: c) }
     if let tl = p.tl { cells.append(TrekCell(value: "", label: tl, timer: true)) }
     for pair in p.v ?? [] where pair.count == 2 {
       cells.append(TrekCell(value: pair[0], label: pair[1], timer: false))
-    }
-  }
-
-  var symbol: String {
-    switch sport {
-    case "laufen": return "figure.run"
-    case "rad", "mtb", "rennrad": return "figure.outdoor.cycle"
-    case "ski", "telemark": return "figure.skiing.downhill"
-    case "skitour", "langlauf": return "figure.skiing.crosscountry"
-    case "klettersteig": return "figure.climbing"
-    case "bergwandern": return "mountain.2.fill"
-    default: return "figure.hiking"
     }
   }
 }
@@ -93,6 +89,22 @@ struct TrekTimer: View {
   }
 }
 
+/// Icon der Sportart (Standbild unserer Figur, wie in der App) – als Vorlage eingefärbt
+struct TrekIcon: View {
+  let info: TrekInfo
+  let size: CGFloat
+  var tint: Color = .white
+
+  var body: some View {
+    if let ic = info.icon {
+      Image(ic).renderingMode(.template).resizable().scaledToFit()
+        .foregroundStyle(tint)
+        .frame(width: size, height: size)
+    }
+  }
+}
+
+/// Weißer Kreis mit dem Icon in der App-Farbe + Name der Sportart
 struct TrekSportBadge: View {
   let info: TrekInfo
   let size: CGFloat
@@ -101,9 +113,7 @@ struct TrekSportBadge: View {
     HStack(spacing: 8) {
       ZStack {
         Circle().fill(Color.white)
-        Image(systemName: info.symbol)
-          .font(.system(size: size - 2, weight: .semibold))
-          .foregroundStyle(trekTeal)
+        TrekIcon(info: info, size: size + 3, tint: info.color)
       }
       .frame(width: size + 11, height: size + 11)
       Text(info.label)
@@ -200,7 +210,7 @@ struct LiveActivityView: View {
     let info = TrekInfo(contentState)
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        if info.navigating || info.figure == nil {
+        if info.figure == nil {
           TrekSportBadge(info: info, size: 15)
         } else {
           Text(info.label)
@@ -212,7 +222,7 @@ struct LiveActivityView: View {
         if info.pausedAt != nil {
           Text(info.pausedText)
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(trekTeal)
+            .foregroundStyle(info.color)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.white))
@@ -221,7 +231,14 @@ struct LiveActivityView: View {
         }
       }
       if info.navigating {
-        TrekGuideRow(state: contentState, info: info, imageSize: 34, font: .system(size: 19, weight: .semibold))
+        // Hinweis links, rechts dieselbe Figur wie ohne Tour
+        HStack(spacing: 10) {
+          TrekGuideRow(state: contentState, info: info, imageSize: 32, font: .system(size: 18, weight: .semibold))
+          Spacer(minLength: 0)
+          if let fg = info.figure {
+            TrekFigure(name: fg, width: 52)
+          }
+        }
         if let p = contentState.progress {
           ProgressView(value: min(max(p, 0), 1)).tint(.white)
         }
