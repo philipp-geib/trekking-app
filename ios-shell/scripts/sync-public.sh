@@ -11,7 +11,7 @@ git ls-files ios-shell | grep -v -e '^ios-shell/android-signing/' -e '^ios-shell
 done
 mkdir -p "$DST/app/src/lib" "$DST/.github/workflows"
 # reine Rechenmodule, die die Hülle direkt einbindet (Abhängigkeiten mitnehmen!)
-cp app/src/lib/{geo,turns,kmVoice,moving,spoken,trackFilter,sport,hiking}.ts "$DST/app/src/lib/"
+cp app/src/lib/{geo,turns,kmVoice,moving,spoken,trackFilter,sport,hiking,sportPose}.ts "$DST/app/src/lib/"
 cp ios-shell/public/README.md "$DST/README.md"
 cp ios-shell/public/workflows/ipa.yml "$DST/.github/workflows/ipa.yml"
 cp ios-shell/public/workflows/apk.yml "$DST/.github/workflows/apk.yml"

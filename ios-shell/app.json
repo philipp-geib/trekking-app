@@ -20,7 +20,7 @@
     "ios": {
       "bundleIdentifier": "de.philippgeib.trekking.app",
       "supportsTablet": false,
-      "buildNumber": "7",
+      "buildNumber": "8",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -75,7 +75,8 @@
       "expo-status-bar",
       "expo-live-activity",
       "./plugins/withAppIcons",
-      "./plugins/withNoForceDark"
+      "./plugins/withNoForceDark",
+      "./plugins/withLiveActivityView"
     ],
     "android": {
       "package": "de.philippgeib.trekking.app",

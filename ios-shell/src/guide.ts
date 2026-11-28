@@ -5,7 +5,7 @@ import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { matchRoute, type LatLng } from '../../app/src/lib/geo';
 import { findBends, nextGuide, sampleRoute, type Bend, type Guide, type Samples } from '../../app/src/lib/turns';
-import { activityGuide, activityOff, activityRecording, activityStop } from './activity';
+import { activityGuide, activityOff, activityStop, activityTour } from './activity';
 import type { Loc } from './location';
 
 export type NavMsg = {
@@ -15,8 +15,12 @@ export type NavMsg = {
   voiceId?: string;
   lang?: 'de' | 'en';
   sport?: string;
+  /** Name der Sportart in der App-Sprache (Live-Aktivität) */
+  sportLabel?: string;
   /** Start der Aufzeichnung (ms) */
   startedAt?: number;
+  /** pausiert seit (ms) */
+  pausedAt?: number | null;
   route?: { id: string; points: [number, number][]; cumulative: number[]; length: number } | null;
 };
 
@@ -37,9 +41,11 @@ export function setNav(m: NavMsg) {
     activityStop();
     return;
   }
-  if (!m.route || m.route.points.length < 2) {
+  const en = m.lang === 'en';
+  const withRoute = !!m.route && m.route.points.length > 1;
+  activityTour({ sport: m.sport ?? 'wandern', label: m.sportLabel ?? 'Tour', startedAt: m.startedAt ?? Date.now(), pausedAt: m.pausedAt ?? null, en }, withRoute);
+  if (!m.route || !withRoute) {
     nav = null;
-    activityRecording(m.startedAt ?? Date.now(), m.lang === 'en');
     return;
   }
   if (nav?.id === m.route.id) {

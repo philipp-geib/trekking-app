@@ -19,7 +19,7 @@ import { bridge } from './src/bridge';
 import { checkExpiry, planExpiryNotes, setExpiryNotes } from './src/expiry';
 import { isEn, setLang } from './src/lang';
 import { deviceVoices, hush, sayFromPage, setNav, type NavMsg } from './src/guide';
-import { clearKm, setKm, type KmMsg } from './src/km';
+import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { savePhoto } from './src/photos';
 import { shareFile, shareText } from './src/files';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
@@ -299,6 +299,7 @@ function Shell() {
           break;
         case 'nav':
           if (!m.on) clearKm();
+          kmPaused(!!m.pausedAt);
           void onNav(m as unknown as NavMsg);
           break;
         case 'km':
