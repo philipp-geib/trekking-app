@@ -8,7 +8,7 @@ import { StatusBar, type StatusBarStyle } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Appearance, AppState, BackHandler, KeyboardAvoidingView, Linking, Platform, Pressable, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
+import { Alert, Appearance, AppState, BackHandler, KeyboardAvoidingView, Linking, PermissionsAndroid, Platform, Pressable, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest, WebViewOpenWindowEvent } from 'react-native-webview/lib/WebViewTypes';
@@ -240,6 +240,8 @@ function Shell() {
       showWhenLocked(!!m.on);
       if (m.on && !recording.current) {
         recording.current = true;
+        // Android 13+: ohne Erlaubnis keine Mitteilung der Aufzeichnung (Zeit, Strecke … – modules/live-note); Aufzeichnung läuft trotzdem
+        if (ANDROID && Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS').catch(() => undefined);
         background.current = await startTour().catch(() => false);
         if (!background.current)
           Alert.alert(

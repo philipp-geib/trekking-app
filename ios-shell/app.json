@@ -80,7 +80,7 @@
     ],
     "android": {
       "package": "de.philippgeib.trekking.app",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android/icon-fg.png",
         "backgroundImage": "./assets/android/icon-bg.png",
@@ -96,6 +96,7 @@
         "FOREGROUND_SERVICE_LOCATION",
         "CAMERA",
         "POST_NOTIFICATIONS",
+        "android.permission.POST_PROMOTED_NOTIFICATIONS",
         "WAKE_LOCK",
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"

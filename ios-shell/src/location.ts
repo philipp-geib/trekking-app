@@ -9,7 +9,8 @@ import { AppState, Platform } from 'react-native';
 import { guideStep } from './guide';
 import { kmBackground } from './km';
 
-export const TASK = 'trekking-tour-location';
+export { TASK } from './task';
+import { TASK } from './task';
 
 export type Loc = {
   timestamp: number;

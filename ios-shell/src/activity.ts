@@ -2,13 +2,17 @@
 // laufende Zeit, Strecke · Aufstieg · Abstieg; mit Tourlinie nächste Abbiegung mit Pfeil, Fortschritt, Reststrecke. Antippen öffnet die Navigation.
 // Aussehen: live-activity/*.swift (ersetzt die Ansicht von expo-live-activity, plugins/withLiveActivityView.js).
 // Entsperren ersetzt sie nicht (Apple lässt keine App über den Sperrbildschirm), aber man sieht das Wichtigste sofort.
+// Android: dasselbe als Mitteilung der Aufzeichnung (modules/live-note, ab Android 16 „Live-Update“), Inhalt aus noteContent().
 import { Platform } from 'react-native';
 import * as LiveActivity from 'expo-live-activity';
+import { showLiveNote, type LiveNote } from '../modules/live-note';
+import { TASK } from './task';
 import { MOTION } from '../../app/src/lib/sportPose';
 import type { Sport } from '../../app/src/lib/sport';
 import type { Guide } from '../../app/src/lib/turns';
 
 const IOS = Platform.OS === 'ios';
+const ANDROID = Platform.OS === 'android';
 // Nur Hintergrund + Link wirken noch; Schrift, Abstände, Bildgröße legt live-activity/LiveActivityView.swift fest
 const CONFIG: LiveActivity.LiveActivityConfig = {
   backgroundColor: '#438482',
@@ -44,7 +48,8 @@ export function imageFor(g: Pick<Guide, 'kind' | 'side'>) {
 // als JSON aus dem Untertitel. Mit Tour kommt der Hinweis (Titel + Pfeil + Fortschritt) dazu.
 type Frame = { sport: string; label: string; startedAt: number; pausedAt: number | null; en: boolean };
 type Stats = { distance: number; up: number; down: number };
-type Hint = { title: string; image: string; progress: number; left: number };
+/** chip = ganz kurz für die Statusleiste (Android 16) */
+type Hint = { title: string; image: string; progress: number; left: number; chip: string };
 
 let frame: Frame | null = null;
 let stats: Stats = { distance: 0, up: 0, down: 0 };
@@ -64,12 +69,37 @@ export function trackDistance(m: number, en: boolean) {
   return `${en ? km : km.replace('.', ',')} km`;
 }
 
-/** Inhalt der Aktivität (rein, für Tests) */
-export function activityState(f: Frame, st: Stats, h: Hint | null, frame = 0): LiveActivity.LiveActivityState {
-  const en = f.en;
-  const L = en
+const labels = (en: boolean) =>
+  en
     ? { dist: 'Distance', up: 'Ascent', down: 'Descent', time: 'Time', left: 'To go', paused: 'Paused' }
     : { dist: 'Strecke', up: 'Aufstieg', down: 'Abstieg', time: 'Zeit', left: 'Noch', paused: 'Pausiert' };
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Android: Inhalt der Mitteilung (rein, für Tests) – Bilder aus modules/live-note (scripts/note-icons.py) */
+export function noteContent(f: Frame, st: Stats, h: Hint | null, frame = 0): LiveNote {
+  const en = f.en, L = labels(en);
+  const dist = trackDistance(st.distance, en);
+  const base = { task: TASK, startedAt: f.startedAt, pausedAt: f.pausedAt };
+  const stopped = f.pausedAt ? `${clock(f.pausedAt - f.startedAt)} · ` : '';
+  if (h)
+    return { ...base, title: h.title, text: `${stopped}${dist} · ${en ? `${shortDistance(h.left, en)} to go` : `noch ${shortDistance(h.left, en)}`}`, sub: f.pausedAt ? `${f.label} · ${L.paused}` : f.label, image: `arr_${h.image.replace(/-/g, '_')}`, progress: h.progress, chip: h.chip };
+  return {
+    ...base,
+    title: f.pausedAt ? `${f.label} · ${L.paused}` : f.label,
+    text: `${stopped}${dist} · ↑ ${meters(st.up, en)} · ↓ ${meters(st.down, en)}`,
+    image: figureName(f.sport, f.pausedAt ? 0 : frame).replace(/-/g, '_'),
+    progress: null,
+    chip: dist,
+  };
+}
+
+/** Inhalt der Aktivität (rein, für Tests) */
+export function activityState(f: Frame, st: Stats, h: Hint | null, frame = 0): LiveActivity.LiveActivityState {
+  const en = f.en, L = labels(en);
   const v = h
     ? [[trackDistance(st.distance, en), L.dist], [shortDistance(h.left, en), L.left]]
     : [[trackDistance(st.distance, en), L.dist], [meters(st.up, en), L.up], [meters(st.down, en), L.down]];
@@ -79,12 +109,17 @@ export function activityState(f: Frame, st: Stats, h: Hint | null, frame = 0): L
 }
 
 function render() {
-  if (!IOS || !frame) return;
+  if (!frame || !(IOS || ANDROID)) return;
   // Figur nicht im Vergleich: sie wechselt nur mit, wenn sich sonst etwas ändert (keine zusätzlichen Aktualisierungen)
-  const key = JSON.stringify(activityState(frame, stats, hint));
+  const key = JSON.stringify(ANDROID ? noteContent(frame, stats, hint) : activityState(frame, stats, hint));
   if (key === last) return;
   last = key;
   figFrame = (figFrame + 1) % FIG_FRAMES;
+  if (ANDROID) {
+    // Dienst-Mitteilung noch nicht da (Start dauert) bzw. Mitteilungen aus → beim nächsten Mal wieder versuchen
+    if (!showLiveNote(noteContent(frame, stats, hint, figFrame))) last = '';
+    return;
+  }
   const state = activityState(frame, stats, hint, figFrame);
   try {
     if (id) LiveActivity.updateActivity(id, state);
@@ -116,7 +151,8 @@ export function activityGuide(g: Guide, text: string, along: number, length: num
   if (g.kind === 'finish') title = now ? (en ? 'Destination reached' : 'Ziel erreicht') : en ? `Destination in ${shortDistance(g.dist, en)}` : `Ziel in ${shortDistance(g.dist, en)}`;
   else if (g.kind === 'straight') title = en ? 'Follow the tour' : 'Der Tour folgen';
   else title = now ? `${en ? 'Now' : 'Jetzt'} ${text}` : `In ${shortDistance(g.dist, en)} ${text}`;
-  hint = { title, image: imageFor(g), progress: progressOf(along, length), left: Math.max(0, length - along) };
+  const chip = g.kind === 'finish' || g.kind === 'straight' ? shortDistance(Math.max(0, length - along), en) : shortDistance(g.dist, en);
+  hint = { title, image: imageFor(g), progress: progressOf(along, length), left: Math.max(0, length - along), chip };
   render();
 }
 
@@ -127,6 +163,7 @@ export function activityOff(distance: number, along: number, length: number, en:
     image: 'off',
     progress: progressOf(along, length),
     left: Math.max(0, length - along),
+    chip: shortDistance(distance, en),
   };
   render();
 }
@@ -135,6 +172,7 @@ export function activityStop() {
   frame = null;
   hint = null;
   stats = { distance: 0, up: 0, down: 0 };
+  if (ANDROID) last = ''; // Mitteilung verschwindet mit dem Dienst
   if (!IOS || !id) return;
   const was = id;
   id = null;
