@@ -17,28 +17,25 @@ export function spokenDist(m: number, en: boolean, dative = true): string {
   return en ? `${r} metres` : `${r} ${dative ? 'Metern' : 'Meter'}`;
 }
 
-const ord = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 const SIDE_DE: Record<Side, string> = { left: 'links', right: 'rechts' };
 
-/** Abbiege-Satzteil klein, z. B. „links abbiegen“ / „turn left“, „2. Abzweigung rechts“ / „take the 2nd right“ */
-export function turnPhrase(kind: TurnKind, side: Side | undefined, ordinal: number | undefined, en: boolean): string {
+/** Abbiege-Satzteil klein, z. B. „links abbiegen“ / „turn left“ */
+export function turnPhrase(kind: TurnKind, side: Side | undefined, en: boolean): string {
   const s = side ? (en ? side : SIDE_DE[side]) : '';
-  const n = ordinal && ordinal > 1 ? ordinal : 0;
   if (en) {
     switch (kind) {
-      case 'slight': return n ? `take the ${ord(n)} slight ${s}` : `keep slightly ${s}`;
-      case 'turn': return n ? `take the ${ord(n)} ${s}` : `turn ${s}`;
-      case 'sharp': return n ? `take the ${ord(n)} sharp ${s}` : `turn sharp ${s}`;
+      case 'slight': return `keep slightly ${s}`;
+      case 'turn': return `turn ${s}`;
+      case 'sharp': return `turn sharp ${s}`;
       case 'uturn': return 'make a U-turn';
       case 'curve': return `follow the sharp ${side === 'right' ? 'right' : 'left'} bend`;
       default: return 'continue straight ahead';
     }
   }
-  const pre = n ? `${n}. Abzweigung ` : '';
   switch (kind) {
-    case 'slight': return pre ? `${pre}leicht ${s}` : `leicht ${s} halten`;
-    case 'turn': return pre ? `${pre}${s}` : `${s} abbiegen`;
-    case 'sharp': return pre ? `${pre}scharf ${s}` : `scharf ${s} abbiegen`;
+    case 'slight': return `leicht ${s} halten`;
+    case 'turn': return `${s} abbiegen`;
+    case 'sharp': return `scharf ${s} abbiegen`;
     case 'uturn': return 'wenden';
     case 'curve': return side === 'right' ? 'scharfe Rechtskurve' : 'scharfe Linkskurve';
     default: return 'geradeaus';
@@ -47,10 +44,10 @@ export function turnPhrase(kind: TurnKind, side: Side | undefined, ordinal: numb
 
 const both = (f: (en: boolean) => string): Spoken => ({ de: f(false), en: f(true) });
 
-/** Abbiegen: `dist` null = jetzt */
-export const sayTurn = (g: Pick<Guide, 'kind' | 'side' | 'ordinal'>, dist: number | null): Spoken =>
+/** Abbiegen: `dist` null = jetzt; mit Straßenname „… auf Dalbergstraße“ (wie Google Maps) */
+export const sayTurn = (g: Pick<Guide, 'kind' | 'side' | 'street'>, dist: number | null): Spoken =>
   both((en) => {
-    const p = turnPhrase(g.kind, g.side, g.ordinal, en);
+    const p = turnPhrase(g.kind, g.side, en) + (g.street ? (en ? ` onto ${g.street}` : ` auf ${g.street}`) : '');
     if (dist == null) return en ? `Now ${p}.` : `Jetzt ${p}.`;
     return en ? `In ${spokenDist(dist, en)}, ${p}.` : `In ${spokenDist(dist, en)} ${p}.`;
   });
@@ -59,6 +56,9 @@ export const sayFinish = (dist: number | null): Spoken =>
   dist == null
     ? { de: 'Du hast dein Ziel erreicht.', en: 'You have reached your destination.' }
     : both((en) => (en ? `In ${spokenDist(dist, en)}, you will reach your destination.` : `In ${spokenDist(dist, en)} erreichst du dein Ziel.`));
+
+/** Falsche Richtung auf der Tour (lib/wrongWay) */
+export const sayWrongWay = (): Spoken => ({ de: 'Falsche Richtung. Bitte umdrehen.', en: 'Wrong direction. Please turn around.' });
 
 /** Anstieg voraus: Nummer i von n, Länge m, Höhenmeter, Ø % */
 export const sayClimbSoon = (dist: number, i: number, n: number, length: number, gain: number, grade: number): Spoken =>
@@ -101,6 +101,8 @@ export const sayKm = (km: number, lastMs: number, avgMs: number): Spoken =>
 export const SAY = {
   back: { de: 'Zurück auf der Tour.', en: 'Back on the tour.' },
   rejoin: { de: 'Weg zurück zur Tour berechnet.', en: 'Found a way back to the tour.' },
+  noWay: { de: 'Kein Netz für einen neuen Weg. Schau auf die Karte oder dreh um.', en: 'No connection for a new route. Check the map or turn back.' },
+  rejoinGoal: { de: 'Neuer Weg zum Ziel berechnet.', en: 'Found a new way to the destination.' },
   voiceOn: { de: 'Sprachansagen an.', en: 'Voice guidance on.' },
   sample: { de: 'In 300 Metern rechts abbiegen.', en: 'In 300 metres, turn right.' },
 } satisfies Record<string, Spoken>;

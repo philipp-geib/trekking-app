@@ -25,7 +25,7 @@ export const CYCLE: Record<Motion, number> = { walk: 1400, mountain: 1900, climb
 export const REST: Record<Motion, number> = { walk: 0.08, mountain: 0.08, climb: 0.22, run: 0.12, bike: 0.1, mtb: 0.1, road: 0.1, ski: 0, skitour: 0.1, telemark: 0, snowshoe: 0.08, nordic: 0.52 };
 
 /** Icon-Ausschnitt je Bewegung [x, y, Kante] (gemessen per getBBox, scripts/sport-icons/measure.js) */
-export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [9.1, 5.1, 37.9], mountain: [8.8, 1.4, 46.2], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [8.9, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
+export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [6.3, 5.1, 37.9], mountain: [9.8, 3.3, 44.1], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [6.2, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
 
 export const GROUND = 41;
 
@@ -471,11 +471,13 @@ function walker(p: number): Pose {
   const near = footWalk(p, hx, half, stance);
   if (O.shoe) snowshoe(o, near.ankle, near.pitch, false);
   leg(o, hip, near.ankle, near.pitch, false, true);
-  const nearArm = armPose(1);
+  // Icon: Arm angewinkelt nach vorn, Stock fast senkrecht mit Griff über der Hand (Nutzer 29.11.: flach schräg vorn
+  // mit tiefer Hand sah aus wie ein Blindenstock; davor: Stock wie ein Bein)
+  const nearArm = ICON && O !== STYLE.walk ? (() => { const elbow = at(shoulder, 5.6, 20 - lean); return { elbow, hand: at(elbow, 5.0, 80 - lean) }; })() : armPose(1);
   arm(o, shoulder, nearArm.elbow, nearArm.hand, false);
   const g2 = footWalk(p + 0.5, hx, half, stance);
-  // Icon: nur ein Stock, flach schräg weit vor den vorderen Fuß (Nutzer: Stock sah aus wie ein Bein)
-  pole(o, nearArm.hand, { x: ICON ? Math.max(nearArm.hand.x + 7, farFoot.ankle.x + 8) : Math.max(nearArm.hand.x + 0.5, g2.ankle.x + fwd), y: G }, false);
+  // Wandern im Icon ganz ohne Stock (Nutzer 29.11., Variante A)
+  if (!(ICON && O === STYLE.walk)) pole(o, ICON ? add(nearArm.hand, 0, -0.8) : nearArm.hand, { x: ICON ? nearArm.hand.x + 3.5 : Math.max(nearArm.hand.x + 0.5, g2.ankle.x + fwd), y: G }, false);
   return { shapes: o, rot: O.slope ?? 0 };
 }
 

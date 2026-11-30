@@ -26,6 +26,7 @@ import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './sr
 import { currentPosition, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
 import { setAppIcon } from './modules/app-icon';
 import { showWhenLocked } from './modules/lock-screen';
+import { hideEdgeEffects } from './modules/edge-effect';
 
 const HOME = 'https://trek-king.pages.dev';
 /** Build-Nummer aus app.json (beim Bauen eingebettet) – höher als in /app/version.json = aktuell */
@@ -402,6 +403,8 @@ function Shell() {
           if (alive.current) clearTimeout(alive.current);
           alive.current = null;
         }}
+        // iOS 26: Schleier unter der Statusleiste aus (Seite zeichnet bis an den Rand, Nutzer 30.11.)
+        onLoadEnd={hideEdgeEffects}
         onError={() => setFailed(true)}
         // System hat den Web-Prozess beendet (iOS im Hintergrund bei Speichermangel, Android-Renderer weg) → sonst bleibt nur die
         // Hintergrundfarbe stehen, bis man die App ganz schließt (Nutzer 26.11.: „Startbildschirm sehr lange blau“)

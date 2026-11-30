@@ -1,7 +1,7 @@
 // Abbiegehinweise aus der Routenlinie (für alle Routen, auch GPX): Knicke ≥ 25° werden zu Kandidaten.
 // Mit Straßen/Wegen aus den Kartenkacheln (TrekMap.queryRoads, nur Browser) wird geprüft, ob dort eine Abzweigung ist:
-// ja → „rechts abbiegen“, bei Abzweigungen davor auf derselben Seite „2. Abzweigung rechts“; nein → nur scharfe
-// Kurven (≥ 100°) als „Scharfe Rechtskurve“/„Kehre“. Ohne Kacheln: Knicke ≥ 55° als Abbiegen (ohne Zählung).
+// ja → „rechts abbiegen“ (ohne Zählung „2. Abzweigung“, Nutzer 29.11.: nervte); nein → nur scharfe
+// Kurven (≥ 100°) als „Scharfe Rechtskurve“/„Kehre“. Ohne Kacheln: Knicke ≥ 55° als Abbiegen.
 import { bearing, distance, formatDistance, type LatLng } from './geo';
 
 export type TurnKind = 'slight' | 'turn' | 'sharp' | 'uturn' | 'curve' | 'finish' | 'straight';
@@ -15,14 +15,16 @@ export type Branch = { along: number; side: Side | 'ahead'; rel: number };
 export type Guide = {
   kind: TurnKind;
   side?: Side;
-  /** Abzweigung Nr. n auf dieser Seite (ab 2 angezeigt) */
-  ordinal?: number;
   /** Strecke bis dahin (m) */
   dist: number;
   /** Stelle auf der Route (m) – Schlüssel für Ansagen */
   along: number;
   text: string;
   icon: string;
+  /** Straße/Weg nach der Abbiegung (Name aus den Kartenkacheln, `streetAfter`) */
+  street?: string;
+  /** Hinweis „Umdrehen“ – man geht gegen die Tour (lib/wrongWay), keine Stelle zum Abbiegen */
+  wrong?: boolean;
 };
 
 const STEP = 5;
@@ -56,13 +58,10 @@ export function findBends(s: Samples): Bend[] {
   const out: Bend[] = [];
   const W = 4; // 20 m
   let run: { i: number; v: number }[] = [];
+  const peaks: { i: number; v: number }[] = [];
   const flush = () => {
     if (!run.length) return;
-    const peak = run.reduce((a, b) => (Math.abs(b.v) > Math.abs(a.v) ? b : a));
-    const d = peak.i * STEP;
-    // Gesamtwinkel der Kurve: Richtung 40…5 m davor gegen 5…40 m danach
-    const angle = norm180(headingAt(s, d + 5, d + 40) - headingAt(s, d - 40, d - 5));
-    if (Math.abs(angle) >= 25) out.push({ along: d, angle, at: s.pts[peak.i] });
+    peaks.push(run.reduce((a, b) => (Math.abs(b.v) > Math.abs(a.v) ? b : a)));
     run = [];
   };
   for (let i = W; i < n - W; i++) {
@@ -74,6 +73,21 @@ export function findBends(s: Samples): Bend[] {
     }
   }
   flush();
+  // Gesamtwinkel der Kurve: Richtung 40…5 m davor gegen 5…40 m danach – aber nie über einen Knick in die Gegenrichtung hinweg
+  // (Nutzer 30.11.: Links-Rechts-Versatz ~20 m – beide Fenster sahen die Gegenkurve mit, links ging unter, nur „rechts“ kam)
+  peaks.forEach((pk, k) => {
+    const d = pk.i * STEP;
+    const opp = (q?: { i: number; v: number }) => (q && Math.sign(q.v) !== Math.sign(pk.v) ? q.i * STEP : null);
+    const nx = opp(peaks[k + 1]), pv = opp(peaks[k - 1]);
+    const side = (near: number | null, far: number, dir: 1 | -1) => {
+      const to = near == null ? far : dir > 0 ? Math.min(far, near - 5) : Math.max(far, near + 5);
+      const from = d + dir * 5;
+      return dir * (to - from) >= 5 ? [from, to] : [d, near ?? far]; // kurzes Zwischenstück: dessen Richtung
+    };
+    const [a0, a1] = side(nx, d + 40, 1), [b0, b1] = side(pv, d - 40, -1);
+    const angle = norm180(headingAt(s, a0, a1) - headingAt(s, b1, b0));
+    if (Math.abs(angle) >= 25) out.push({ along: d, angle, at: s.pts[pk.i] });
+  });
   // zu dicht beieinander (< 25 m, gleiche Richtung): stärkeren behalten
   const one = out.filter((b, i) => !out.some((o, j) => j !== i && Math.abs(o.along - b.along) < 25 && Math.sign(o.angle) === Math.sign(b.angle) && (Math.abs(o.angle) > Math.abs(b.angle) || (Math.abs(o.angle) === Math.abs(b.angle) && j < i))));
   // Kehre: zwei Knicke in dieselbe Richtung kurz hintereinander (< 60 m) = einer mit Summe
@@ -250,13 +264,12 @@ function icon(kind: TurnKind, side?: Side) {
   }
 }
 
-export function guideText(kind: TurnKind, side?: Side, ordinal?: number): string {
+export function guideText(kind: TurnKind, side?: Side): string {
   const s = side ? SIDE[side] : '';
-  const n = ordinal && ordinal > 1 ? `${ordinal}. Abzweigung ` : '';
   switch (kind) {
-    case 'slight': return n ? `${n}leicht ${s}` : `Leicht ${s} halten`;
-    case 'turn': return n ? `${n}${s}` : `${s[0].toUpperCase()}${s.slice(1)} abbiegen`;
-    case 'sharp': return n ? `${n}scharf ${s}` : `Scharf ${s} abbiegen`;
+    case 'slight': return `Leicht ${s} halten`;
+    case 'turn': return `${s[0].toUpperCase()}${s.slice(1)} abbiegen`;
+    case 'sharp': return `Scharf ${s} abbiegen`;
     case 'uturn': return 'Wenden';
     case 'curve': return side === 'right' ? 'Scharfe Rechtskurve' : 'Scharfe Linkskurve';
     case 'finish': return 'Ziel';
@@ -311,7 +324,7 @@ export function routeBox(s: Samples, from: number, to: number, pad = 300): [numb
   return [w - dLng, so - dLat, e + dLng, n + dLat];
 }
 
-/** Knicke ab `along` als Hinweise (ohne Ziel/Geradeaus); Zählung „2. Abzweigung“ ab dem vorigen Hinweis. */
+/** Knicke ab `along` als Hinweise (ohne Ziel/Geradeaus). */
 function* guidesFrom(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, range: number): Generator<Guide> {
   const idx = Array.isArray(roads) ? null : roads;
   const list = idx ? idx.roads : (roads as LatLng[][]);
@@ -329,18 +342,14 @@ function* guidesFrom(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, a
     if (b.along > along + range) break;
     const side: Side = b.angle > 0 ? 'right' : 'left';
     let kind: TurnKind | null = null;
-    let ordinal: number | undefined;
     if (covered(b)) {
       const branches = idx ? once(collect(s, idx.touches, idx.grid, from, b.along + 20, idx.memo)) : findBranches(s, list, from, b.along + 20);
       const junction = branches.some((x) => Math.abs(x.along - b.along) <= 20);
-      if (junction) {
-        kind = kindOf(b.angle);
-        ordinal = 1 + branches.filter((x) => x.side === side && x.along < b.along - 12).length;
-      } else if (Math.abs(b.angle) >= 100) kind = 'curve';
+      if (junction) kind = kindOf(b.angle);
+      else if (Math.abs(b.angle) >= 100) kind = 'curve';
     } else if (Math.abs(b.angle) >= 55) kind = kindOf(b.angle);
     if (!kind) continue;
-    const ord = kind === 'curve' || kind === 'uturn' ? undefined : ordinal;
-    yield { kind, side, ordinal: ord, dist: b.along - along, along: b.along, text: guideText(kind, side, ord), icon: icon(kind, side) };
+    yield { kind, side, dist: b.along - along, along: b.along, text: guideText(kind, side), icon: icon(kind, side) };
     from = b.along + 12;
   }
 }
@@ -369,6 +378,56 @@ export function upcomingGuides(s: Samples, bends: Bend[], roads: LatLng[][] | Ro
   out.push(finish(along, length));
   return out;
 }
+
+/** Weg mit Namen aus den Kacheln (TrekMap.queryNames), vorbereitet in lokalen Metern mit Rahmen */
+export type NamedRoad = { name: string; line: LatLng[] };
+export type NameIndex = { name: string; x: number[]; y: number[]; x0: number; x1: number; y0: number; y1: number }[];
+
+export function indexNames(s: Samples, roads: NamedRoad[]): NameIndex {
+  const kx = 111320 * Math.cos((s.lat0 * Math.PI) / 180);
+  return roads.map(({ name, line }) => {
+    const x = line.map((p) => p.lng * kx), y = line.map((p) => p.lat * 110540);
+    return { name, x, y, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) };
+  });
+}
+
+/** Abstand Punkt ↔ Linie (lokale m) */
+function lineDist(r: NameIndex[number], px: number, py: number) {
+  let best = Infinity;
+  for (let k = 0; k < r.x.length - 1; k++) {
+    const ax = r.x[k], ay = r.y[k], dx = r.x[k + 1] - ax, dy = r.y[k + 1] - ay;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+    const d = Math.hypot(px - ax - dx * t, py - ay - dy * t);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Name der Straße, auf die die Route an `along` abbiegt: 15, 30 und 45 m danach liegen alle ≤ 10 m an einem benannten Weg
+ * (der nächste gewinnt). Unbenannte Wege bzw. keine Kacheln dort → undefined.
+ */
+export function streetAfter(s: Samples, names: NameIndex, along: number): string | undefined {
+  const end = (s.pts.length - 1) * STEP;
+  const ix = [15, 30, 45].map((d) => Math.round(Math.min(end, along + d) / STEP));
+  const px = ix.map((i) => s.x[i]), py = ix.map((i) => s.y[i]);
+  const PAD = 10;
+  let best = Infinity, name: string | undefined;
+  for (const r of names) {
+    if (px.some((x, k) => x < r.x0 - PAD || x > r.x1 + PAD || py[k] < r.y0 - PAD || py[k] > r.y1 + PAD)) continue;
+    let sum = 0;
+    for (let k = 0; k < px.length && sum < Infinity; k++) {
+      const d = lineDist(r, px[k], py[k]);
+      sum = d > PAD ? Infinity : sum + d;
+    }
+    if (sum < best) { best = sum; name = r.name; }
+  }
+  return name;
+}
+
+/** Straßenname gehört nur zu echten Abbiegungen (Kurve/Wenden bleibt auf demselben Weg) */
+export const takesStreet = (g: Guide) => g.kind === 'slight' || g.kind === 'turn' || g.kind === 'sharp';
 
 /** Für die Sprachansage: „350 m“ → „350 Metern“, „2,1 km“ → „2,1 Kilometern“ */
 export function spokenDistance(m: number) {

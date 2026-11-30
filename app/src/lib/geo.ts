@@ -123,8 +123,9 @@ export function matchRoute(pos: LatLng, points: LatLng[], cumulative: number[], 
   if (previousAlong == null || close.length === 1) {
     return close.reduce((x, y) => (y.distance < x.distance ? y : x));
   }
-  // Leicht bevorzugt: ein Stück voraus statt zurück.
-  const score = (c: RouteMatch) => Math.abs(c.along - previousAlong) + (c.along < previousAlong ? 50 : 0);
+  // Leicht bevorzugt: ein Stück voraus statt zurück – der Abstand zählt mit (Nutzer 30.11.: nach der Ecke umgedreht und zurückgegangen,
+  // blieb die Stelle an der Ecke hängen – deren Lot ist nie „zurück“, das auf dem eigenen Weg schon; jetzt wechselt sie nach ~10 m)
+  const score = (c: RouteMatch) => Math.abs(c.along - previousAlong) + (c.along < previousAlong ? 50 : 0) + 6 * c.distance;
   return close.reduce((x, y) => (score(y) < score(x) ? y : x));
 }
 
