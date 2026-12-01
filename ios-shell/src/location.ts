@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 import { guideStep } from './guide';
+import { groupLiveBackground } from './groupLive';
 import { kmBackground } from './km';
 
 export { TASK } from './task';
@@ -79,6 +80,9 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ 
     buffer.push(l);
     save();
   }
+  // Gruppentour: Position selbst teilen, solange die Web-App schläft (abwarten, damit iOS die Anfrage nicht einfriert)
+  const end = data.locations[data.locations.length - 1];
+  if (!active && end) await groupLiveBackground(plain(end));
 });
 
 export type Permission = 'granted' | 'denied';

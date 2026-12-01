@@ -32,36 +32,35 @@ class GpsWatchModule : Module() {
     }
   }
 
+  private fun start() {
+    if (receiver != null) return
+    val ctx = context ?: return
+    var last = enabled(ctx)
+    val r = object : BroadcastReceiver() {
+      override fun onReceive(c: Context, intent: Intent) {
+        val on = enabled(c)
+        if (on == last) return
+        last = on
+        sendEvent("onChange", mapOf("on" to on))
+      }
+    }
+    val filter = IntentFilter().apply {
+      addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+      addAction(LocationManager.MODE_CHANGED_ACTION)
+    }
+    // System-Broadcasts kommen auch bei NOT_EXPORTED an (ab Android 14 muss ein Flag angegeben werden)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ctx.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
+    else ctx.registerReceiver(r, filter)
+    receiver = r
+  }
+
   override fun definition() = ModuleDefinition {
     Name("GpsWatch")
     Events("onChange")
 
-    Function("isOn") {
-      val ctx = context ?: return@Function true
-      enabled(ctx)
-    }
+    Function("isOn") { context?.let { enabled(it) } ?: true }
 
-    Function("start") {
-      if (receiver != null) return@Function
-      val ctx = context ?: return@Function
-      var last = enabled(ctx)
-      val r = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, intent: Intent) {
-          val on = enabled(c)
-          if (on == last) return
-          last = on
-          sendEvent("onChange", mapOf("on" to on))
-        }
-      }
-      val filter = IntentFilter().apply {
-        addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
-        addAction(LocationManager.MODE_CHANGED_ACTION)
-      }
-      // System-Broadcasts kommen auch bei NOT_EXPORTED an (ab Android 14 muss ein Flag angegeben werden)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ctx.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
-      else ctx.registerReceiver(r, filter)
-      receiver = r
-    }
+    Function("start") { start() }
 
     Function("stop") { stop() }
 

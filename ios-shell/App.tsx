@@ -19,6 +19,7 @@ import { bridge } from './src/bridge';
 import { checkExpiry, planExpiryNotes, setExpiryNotes } from './src/expiry';
 import { isEn, setLang } from './src/lang';
 import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg } from './src/guide';
+import { clearGroupLive, setGroupLive } from './src/groupLive';
 import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { savePhoto } from './src/photos';
 import { shareFile, shareText } from './src/files';
@@ -359,12 +360,15 @@ function Shell() {
           }
           break;
         case 'nav':
-          if (!m.on) clearKm();
+          if (!m.on) (clearKm(), clearGroupLive());
           kmPaused(!!m.pausedAt);
           void onNav(m as unknown as NavMsg);
           break;
         case 'km':
           setKm(m as unknown as KmMsg);
+          break;
+        case 'groupLive':
+          setGroupLive(m);
           break;
         case 'say':
           if (typeof m.text === 'string') sayFromPage(m.text, typeof m.lang === 'string' ? m.lang : 'de-DE', typeof m.voice === 'string' ? m.voice : undefined, !!m.urgent);

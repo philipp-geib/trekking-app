@@ -36,6 +36,9 @@ const said = new Set<string>();
 let off = false;
 let lastAlong: number | undefined;
 
+/** Strecke auf der Tour (m) für die Gruppentour im Hintergrund (src/groupLive.ts) – nur, wenn gerade diese Tour geführt wird */
+export const guideAlong = (routeId: string) => (nav?.id === routeId ? lastAlong ?? null : null);
+
 export function setNav(m: NavMsg) {
   voiceId = m.voiceId;
   if (!m.on) {
