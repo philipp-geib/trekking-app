@@ -50,6 +50,10 @@ function save(force = false) {
   }
 }
 
+/** Zeitpunkt des letzten Punkts der Aufzeichnung bzw. ob die Ortung beim (Neu-)Anmelden an war (reviveTour) */
+let lastFix = 0;
+let servicesOnAtStart = true;
+
 /** Live-Weitergabe an die WebView (App.tsx); false = gerade nicht möglich → sammeln. */
 let deliver: ((l: Loc) => boolean) | null = null;
 export function setDeliver(fn: ((l: Loc) => boolean) | null) {
@@ -65,6 +69,7 @@ export function takeBuffer(): Loc[] {
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ data, error }) => {
   if (error || !data) return;
+  if (data.locations.length) lastFix = Date.now();
   const active = AppState.currentState === 'active';
   for (const raw of data.locations) {
     const l = plain(raw);
@@ -83,13 +88,35 @@ export async function foregroundPermission(): Promise<Permission> {
   return r.granted ? 'granted' : 'denied';
 }
 
+/** Vor dem Aufzeichnen (Seite fragt per {type:'geo', op:'ensure'}): Standort erlaubt und Ortung an? Android zeigt bei ausgeschalteter
+ *  Ortung den Systemdialog „Standort aktivieren“ (Nutzer 1.12.: „muss direkt aus der App angeschaltet werden können“); abgelehnt = 'off'.
+ *  iPhone kann die Ortung nicht selbst einschalten → 'off', die Seite sagt wo. */
+export async function ensureLocation(): Promise<'ok' | 'denied' | 'off'> {
+  if ((await foregroundPermission()) !== 'granted') return 'denied';
+  if (await servicesEnabled()) return 'ok';
+  if (Platform.OS !== 'android') return 'off';
+  try {
+    await Location.enableNetworkProviderAsync();
+  } catch {
+    return 'off';
+  }
+  return (await servicesEnabled()) ? 'ok' : 'off';
+}
+
+const servicesEnabled = () =>
+  Location.getProviderStatusAsync()
+    .then((s) => s.locationServicesEnabled)
+    .catch(() => true);
+
 /** Aufzeichnung im Hintergrund an (false = Standort gar nicht erlaubt).
  *  „Beim Verwenden der App“ reicht auf beiden Systemen (Nutzer 1.12.: „es muss immer aufgezeichnet werden“): iPhone zeichnet weiter, weil die
  *  Aufzeichnung im Vordergrund startet (Hintergrund-Modus location, allowsBackgroundLocationUpdates, blaue Anzeige – expo-location prüft nur die
- *  Vordergrund-Erlaubnis); Android über den Vordergrund-Dienst. Früher verlangte das iPhone „Immer“ und stoppte sonst beim Sperren. */
+ *  Vordergrund-Erlaubnis); Android über den Vordergrund-Dienst. Früher verlangte das iPhone „Immer“ und stoppte sonst beim Sperren.
+ *  Meldet immer neu an (auch wenn schon gestartet): expo-location fordert auf Android bei ausgeschalteter Ortung **nie** Standorte an
+ *  (LocationTaskConsumer.startLocationUpdates bricht still ab) – erneutes Anmelden startet die Anforderung neu (setOptions). */
 export async function startTour(): Promise<boolean> {
   if ((await foregroundPermission()) !== 'granted') return false;
-  if (await Location.hasStartedLocationUpdatesAsync(TASK).catch(() => false)) return true;
+  servicesOnAtStart = await servicesEnabled();
   // Highest = iPhone kCLLocationAccuracyBest (BestForNavigation nimmt zusätzlich Sensoren dazu, laut Apple nur fürs Gerät am Ladekabel – Akku);
   // Android: beide = hohe Genauigkeit (GPS)
   await Location.startLocationUpdatesAsync(TASK, {
@@ -107,6 +134,24 @@ export async function startTour(): Promise<boolean> {
     },
   });
   return true;
+}
+
+/** Android, App vorn, Tour läuft: Ortung war beim Anmelden aus (oder ging zwischendurch aus) und ist jetzt an, aber es kam seitdem kein
+ *  Punkt → neu anmelden. Sonst blieb die Aufzeichnung stumm, auch beim Telefonieren/Sperren (Nutzer 1.12.: „GPS bewegt sich nicht richtig“). */
+export async function reviveTour(): Promise<void> {
+  if (Platform.OS !== 'android' || AppState.currentState !== 'active') return;
+  if (!(await Location.hasStartedLocationUpdatesAsync(TASK).catch(() => false))) return;
+  const on = await servicesEnabled();
+  if (!on) {
+    servicesOnAtStart = false;
+    return;
+  }
+  if (servicesOnAtStart) return;
+  if (Date.now() - lastFix < 15_000) {
+    servicesOnAtStart = true;
+    return;
+  }
+  await startTour().catch(() => false);
 }
 
 export async function stopTour() {

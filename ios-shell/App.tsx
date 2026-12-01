@@ -23,7 +23,7 @@ import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { savePhoto } from './src/photos';
 import { shareFile, shareText } from './src/files';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
-import { currentPosition, improveAccuracy, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
+import { currentPosition, ensureLocation, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
 import { setAppIcon } from './modules/app-icon';
 import { showWhenLocked } from './modules/lock-screen';
 import { hideEdgeEffects } from './modules/edge-effect';
@@ -201,6 +201,7 @@ function Shell() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') {
         checkAlive();
+        if (recording.current) void reviveTour();
         flush();
         checkExpiry();
         planExpiryNotes();
@@ -221,6 +222,15 @@ function Shell() {
       setDeliver(null);
     };
   }, [sendGeo, flush, updateWatch, checkAlive]);
+
+  // Android, Tour läuft, App vorn: Ortung wieder an, aber die Aufzeichnung bekommt nichts → neu anmelden (src/location.ts reviveTour)
+  useEffect(() => {
+    if (!ANDROID) return;
+    const t = setInterval(() => {
+      if (recording.current) void reviveTour();
+    }, 10_000);
+    return () => clearInterval(t);
+  }, []);
 
   // App über einen Link geöffnet (Einladung): dorthin – beim Start als erste Seite, sonst in der laufenden WebView
   useEffect(() => {
@@ -309,6 +319,12 @@ function Shell() {
                   `window.__trekkingGeoError && window.__trekkingGeoError(${e?.message === 'off' ? "2, 'Ortung aus'" : e?.message === 'coarse' ? "3, 'Genauigkeit aus'" : "3, 'Noch kein GPS-Signal'"})`,
                 ),
               );
+          } else if (m.op === 'ensure') {
+            // vor dem Aufzeichnen: erlaubt + Ortung an (Android: Systemdialog „Standort aktivieren“) → 'ok' | 'denied' | 'off'
+            const id = Number(m.id) || 0;
+            void ensureLocation()
+              .catch(() => 'ok' as const)
+              .then((r) => inject(`window.__trekkingEnsure && window.__trekkingEnsure(${id}, ${JSON.stringify(r)})`));
           } else if (m.op === 'accuracy') {
             void improveAccuracy().catch(() => {});
           }
