@@ -18,14 +18,15 @@ const Web = WebView as unknown as React.ComponentType<Record<string, unknown> & 
 import { bridge } from './src/bridge';
 import { checkExpiry, planExpiryNotes, setExpiryNotes } from './src/expiry';
 import { isEn, setLang } from './src/lang';
-import { deviceVoices, hush, sayFromPage, setNav, type NavMsg } from './src/guide';
+import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg } from './src/guide';
 import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { savePhoto } from './src/photos';
 import { shareFile, shareText } from './src/files';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
-import { currentPosition, ensureLocation, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
+import { currentPosition, ensureLocation, gpsOn, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
 import { setAppIcon } from './modules/app-icon';
 import { showWhenLocked } from './modules/lock-screen';
+import { watchGps } from './modules/gps-watch';
 import { hideEdgeEffects } from './modules/edge-effect';
 
 const HOME = 'https://trek-king.pages.dev';
@@ -193,6 +194,24 @@ function Shell() {
     web.current?.reload();
   }, []);
 
+  /** Ortung während der Tour aus/an (Nutzer 1.12.: „Hinweis, wenn GPS ausgeht“): Ansage (auch gesperrt) + Hinweis der Seite mit „Einschalten“;
+   *  wieder an → Aufzeichnung neu anmelden, falls nötig (src/location.ts reviveTour). */
+  const gps = useRef(true);
+  const gpsChanged = useCallback(
+    (on: boolean) => {
+      if (on === gps.current) return;
+      gps.current = on;
+      if (!recording.current) return;
+      if (!on) sayInBackground(isEn() ? 'GPS is off. Recording is paused until GPS is back on.' : 'GPS ist aus. Die Aufzeichnung ist unterbrochen, bis GPS wieder an ist.', isEn());
+      else void reviveTour();
+      inject(`window.__trekkingGps && window.__trekkingGps(${on})`);
+    },
+    [inject],
+  );
+  const checkGps = useCallback(() => {
+    if (ANDROID && recording.current) void gpsOn().then(gpsChanged);
+  }, [gpsChanged]);
+
   useEffect(() => {
     setDeliver(sendGeo);
     checkExpiry();
@@ -201,7 +220,12 @@ function Shell() {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') {
         checkAlive();
-        if (recording.current) void reviveTour();
+        if (recording.current) {
+          void reviveTour();
+          // Seite war im Hintergrund – Hinweis „GPS aus“ jetzt zeigen
+          if (!gps.current) inject(`window.__trekkingGps && window.__trekkingGps(false)`);
+          checkGps();
+        }
         flush();
         checkExpiry();
         planExpiryNotes();
@@ -221,16 +245,18 @@ function Shell() {
       sub.remove();
       setDeliver(null);
     };
-  }, [sendGeo, flush, updateWatch, checkAlive]);
+  }, [sendGeo, flush, updateWatch, checkAlive, inject, checkGps]);
 
-  // Android, Tour läuft, App vorn: Ortung wieder an, aber die Aufzeichnung bekommt nichts → neu anmelden (src/location.ts reviveTour)
+  // Android, Tour läuft, App vorn: Ortung prüfen (falls das Modul fehlt) und ggf. neu anmelden
   useEffect(() => {
     if (!ANDROID) return;
     const t = setInterval(() => {
-      if (recording.current) void reviveTour();
+      if (!recording.current) return;
+      checkGps();
+      void reviveTour();
     }, 10_000);
     return () => clearInterval(t);
-  }, []);
+  }, [checkGps]);
 
   // App über einen Link geöffnet (Einladung): dorthin – beim Start als erste Seite, sonst in der laufenden WebView
   useEffect(() => {
@@ -254,6 +280,8 @@ function Shell() {
         // Android 13+: ohne Erlaubnis keine Mitteilung der Aufzeichnung (Zeit, Strecke … – modules/live-note); Aufzeichnung läuft trotzdem
         if (ANDROID && Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS').catch(() => undefined);
         background.current = await startTour().catch(() => false);
+        gps.current = await gpsOn();
+        if (ANDROID) watchGps(gpsChanged);
         if (!background.current)
           Alert.alert(
             isEn() ? 'Allow location' : 'Standort erlauben',
@@ -272,13 +300,14 @@ function Shell() {
       } else if (!m.on && recording.current) {
         recording.current = false;
         background.current = false;
+        watchGps(null);
         await stopTour().catch(() => {});
       }
       updateWatch();
       // Seite: zeichnet die App bei gesperrtem Bildschirm auf? → „Akku sparen“ lässt den Bildschirm ausgehen (app/src/lib/pocket.ts)
       if (m.on) inject(`window.__trekkingBg && window.__trekkingBg(${background.current})`);
     },
-    [updateWatch, inject],
+    [updateWatch, inject, gpsChanged],
   );
 
   const onMessage = useCallback(

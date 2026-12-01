@@ -103,6 +103,9 @@ export async function ensureLocation(): Promise<'ok' | 'denied' | 'off'> {
   return (await servicesEnabled()) ? 'ok' : 'off';
 }
 
+/** Ortung am Handy an? (im Zweifel ja) */
+export const gpsOn = () => servicesEnabled();
+
 const servicesEnabled = () =>
   Location.getProviderStatusAsync()
     .then((s) => s.locationServicesEnabled)
