@@ -246,14 +246,14 @@ function Shell() {
         background.current = await startTour().catch(() => false);
         if (!background.current)
           Alert.alert(
-            isEn() ? (ANDROID ? 'Allow location' : 'Allow location “Always”') : ANDROID ? 'Standort erlauben' : 'Standort „Immer“ erlauben',
+            isEn() ? 'Allow location' : 'Standort erlauben',
             isEn()
               ? ANDROID
-                ? 'So TREKKING can record your tour (even with the screen locked): Permissions → Location → “Allow only while using the app” or “Allow all the time”.'
-                : 'So TREKKING can record and give directions with the screen locked: Settings → TREKKING → Location → “Always”.'
+                ? 'So TREKKING can record your tour: Permissions → Location → “Allow only while using the app”.'
+                : 'So TREKKING can record your tour: Settings → TREKKING → Location → “While Using the App”.'
               : ANDROID
-                ? 'Damit TREKKING deine Tour aufzeichnet (auch bei gesperrtem Bildschirm): Berechtigungen → Standort → „Nur bei Nutzung der App zulassen“ oder „Immer zulassen“.'
-                : 'Damit TREKKING auch bei gesperrtem Bildschirm aufzeichnet und ansagt: Einstellungen → TREKKING → Standort → „Immer“.',
+                ? 'Damit TREKKING deine Tour aufzeichnet: Berechtigungen → Standort → „Nur bei Nutzung der App zulassen“.'
+                : 'Damit TREKKING deine Tour aufzeichnet: Einstellungen → TREKKING → Standort → „Beim Verwenden der App“.',
             [
               { text: isEn() ? 'Later' : 'Später', style: 'cancel' },
               { text: isEn() ? 'Settings' : 'Einstellungen', onPress: () => void Linking.openSettings() },

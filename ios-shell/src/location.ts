@@ -83,15 +83,12 @@ export async function foregroundPermission(): Promise<Permission> {
   return r.granted ? 'granted' : 'denied';
 }
 
-/** Aufzeichnung im Hintergrund an. Ohne „Immer“-Erlaubnis false (dann nur bei offenem Bildschirm). */
+/** Aufzeichnung im Hintergrund an (false = Standort gar nicht erlaubt).
+ *  „Beim Verwenden der App“ reicht auf beiden Systemen (Nutzer 1.12.: „es muss immer aufgezeichnet werden“): iPhone zeichnet weiter, weil die
+ *  Aufzeichnung im Vordergrund startet (Hintergrund-Modus location, allowsBackgroundLocationUpdates, blaue Anzeige – expo-location prüft nur die
+ *  Vordergrund-Erlaubnis); Android über den Vordergrund-Dienst. Früher verlangte das iPhone „Immer“ und stoppte sonst beim Sperren. */
 export async function startTour(): Promise<boolean> {
   if ((await foregroundPermission()) !== 'granted') return false;
-  // Android: Vordergrund-Dienst (unten) reicht mit „Bei Nutzung der App“ – „Immer zulassen“ braucht es dort nicht
-  // (und Android 11+ schickt dafür nur in die Einstellungen). iPhone: ohne „Immer“ stoppt die Aufzeichnung beim Sperren.
-  if (Platform.OS === 'ios') {
-    const bg = await Location.requestBackgroundPermissionsAsync().catch(() => ({ granted: false }));
-    if (!bg.granted) return false;
-  }
   if (await Location.hasStartedLocationUpdatesAsync(TASK).catch(() => false)) return true;
   // Highest = iPhone kCLLocationAccuracyBest (BestForNavigation nimmt zusätzlich Sensoren dazu, laut Apple nur fürs Gerät am Ladekabel – Akku);
   // Android: beide = hohe Genauigkeit (GPS)

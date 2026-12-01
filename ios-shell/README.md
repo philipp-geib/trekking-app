@@ -40,7 +40,7 @@ Offizielle Anleitung: <https://docs.sidestore.io> (Reiter „iOS 18.0+“). Kurz
 11. In Safari <https://trek-king.pages.dev/app/TREKKING.ipa> laden.
 12. SideStore → **My Apps** → **+** → Downloads → TREKKING.ipa. Frage zur Erweiterung (Live-Aktivität) →
     **„Register App ID for Each Extension“**.
-13. TREKKING öffnen, Konto anlegen bzw. anmelden – beim ersten Tourstart Standort **„Immer“**.
+13. TREKKING öffnen, Konto anlegen bzw. anmelden – beim ersten Tourstart Standort erlauben (**„Beim Verwenden der App“** reicht).
 
 Alle 7 Tage muss die App in SideStore erneuert werden („7 DAYS“ bzw. „Refresh All“, VPN an; geht am iPhone, auch per
 Kurzbefehl-Automation). TREKKING zeigt es 2 Tage vorher an und schickt 1 Tag und 1 Stunde vorher eine Mitteilung.
@@ -89,7 +89,7 @@ SideStore klappt – dann kann SideStore TREKKING selbst erneuern.
 
 1. Auf dem Handy **TREKKING.apk** laden: Einladungsseite bzw. <https://trek-king.pages.dev/app/TREKKING.apk> (oder GitHub → Releases → „Android-App“).
 2. Datei öffnen, „Aus dieser Quelle installieren“ erlauben (Play Protect ggf. „Trotzdem installieren“).
-3. TREKKING öffnen, anmelden bzw. Zugang anfragen – beim ersten Tourstart Standort **„Immer zulassen“**.
+3. TREKKING öffnen, anmelden bzw. Zugang anfragen – beim ersten Tourstart Standort erlauben (**„Nur bei Nutzung der App“** reicht).
 
 Während einer Tour liegt TREKKING über dem Sperrbildschirm: Handy einschalten = App bedienbar, ohne PIN (das Handy
 selbst bleibt gesperrt).
