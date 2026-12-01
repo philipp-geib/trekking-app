@@ -23,7 +23,7 @@ import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { savePhoto } from './src/photos';
 import { shareFile, shareText } from './src/files';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
-import { currentPosition, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
+import { currentPosition, improveAccuracy, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
 import { setAppIcon } from './modules/app-icon';
 import { showWhenLocked } from './modules/lock-screen';
 import { hideEdgeEffects } from './modules/edge-effect';
@@ -265,8 +265,10 @@ function Shell() {
         await stopTour().catch(() => {});
       }
       updateWatch();
+      // Seite: zeichnet die App bei gesperrtem Bildschirm auf? → „Akku sparen“ lässt den Bildschirm ausgehen (app/src/lib/pocket.ts)
+      if (m.on) inject(`window.__trekkingBg && window.__trekkingBg(${background.current})`);
     },
-    [updateWatch],
+    [updateWatch, inject],
   );
 
   const onMessage = useCallback(
@@ -282,6 +284,10 @@ function Shell() {
           if (alive.current) clearTimeout(alive.current);
           alive.current = null;
           break;
+        case 'boot':
+          // Brücke frisch geladen = Seite lädt neu → bis „ready“ nichts schicken (Punkte sammeln)
+          ready.current = false;
+          break;
         case 'ready':
           ready.current = true;
           if (lastLoc.current && Date.now() - lastLoc.current.timestamp < 60_000) sendGeo(lastLoc.current);
@@ -296,8 +302,15 @@ function Shell() {
           } else if (m.op === 'once') {
             currentPosition()
               .then((l) => (l ? sendGeo(l) : denied()))
-              // 3 = noch kein Fix (ohne Netz dauert der erste Minuten) → Seite sagt „Noch kein GPS-Signal“, 2 = Ortung aus
-              .catch((e) => inject(`window.__trekkingGeoError && window.__trekkingGeoError(${e?.message === 'off' ? "2, 'Ortung aus'" : "3, 'Noch kein GPS-Signal'"})`));
+              // 3 = noch kein Fix (ohne Netz dauert der erste Minuten) → Seite sagt „Noch kein GPS-Signal“, 2 = Ortung aus,
+              // 'Genauigkeit aus' = Android nur mit GPS (drinnen nie ein Fix) → Seite bietet den Systemdialog an (op 'accuracy')
+              .catch((e) =>
+                inject(
+                  `window.__trekkingGeoError && window.__trekkingGeoError(${e?.message === 'off' ? "2, 'Ortung aus'" : e?.message === 'coarse' ? "3, 'Genauigkeit aus'" : "3, 'Noch kein GPS-Signal'"})`,
+                ),
+              );
+          } else if (m.op === 'accuracy') {
+            void improveAccuracy().catch(() => {});
           }
           break;
         case 'nav':
@@ -398,7 +411,9 @@ function Shell() {
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         onMessage={onMessage}
         onLoadStart={() => {
-          ready.current = false;
+          // Android meldet auch jeden Seitenwechsel in der App (history.pushState, react-native-webview doUpdateVisitedHistory) als Laden →
+          // dort verwarf die App danach jeden Standort (Nutzer 30.11.: „kein GPS“). Echtes Neuladen meldet die Brücke selbst ({type:'boot'}).
+          if (!ANDROID) ready.current = false;
           // Seite lädt neu (z. B. automatisches Update beim Zurückholen) → kein Lebenszeichen mehr erwarten
           if (alive.current) clearTimeout(alive.current);
           alive.current = null;

@@ -142,6 +142,36 @@ export const paceOf = (set: PaceSet, sport: Sport) => {
 /** „4,5 km/h“ / „30 km/h“ */
 export const kmhText = (v: number) => `${v.toLocaleString('de-DE', { maximumFractionDigits: 1 })} km/h`;
 
+// Laufen: Tempo als Pace (min/km) zeigen und eingeben (Nutzer 30.11.); gespeichert bleibt km/h.
+/** Pace-Regler Laufen: [schnellste, langsamste, Schritt] in Sekunden je km (3:00–12:00, 5 s) */
+export const PACE_RANGE: [number, number, number] = [180, 720, 5];
+/** km/h → Sekunden je km (gerundet) */
+export const paceSec = (kmh: number) => Math.round(3600 / kmh);
+/** Sekunden je km → „5:30“ */
+export const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+/** Ø-Tempo je Sportart: Laufen „5:30 min/km“, sonst „4,5 km/h“ */
+export const speedText = (sport: Sport | undefined, kmh: number) => (usesPace(sport) ? `${mmss(paceSec(kmh))} min/km` : kmhText(kmh));
+/** Eingabe → km/h (null = unlesbar). Laufen: „5:30“, „5.30“, „5,3“ (= 5:30), „530“, „6“; sonst „4,5“. */
+export function parseSpeed(sport: Sport, text: string): number | null {
+  const t = text.trim().replace(/\s*(min\/km|\/km|km\/h)$/i, '');
+  if (!usesPace(sport)) {
+    const v = Number(t.replace(',', '.'));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  }
+  let m: number, s = 0;
+  const parts = t.split(/[:.,]/);
+  if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d{1,2}$/.test(parts[1])) {
+    m = Number(parts[0]);
+    s = parts[1].length === 1 ? Number(parts[1]) * 10 : Number(parts[1]);
+  } else if (/^\d{3,4}$/.test(t)) {
+    m = Math.floor(Number(t) / 100);
+    s = Number(t) % 100;
+  } else if (/^\d{1,2}$/.test(t)) m = Number(t);
+  else return null;
+  const sec = m * 60 + s;
+  return s < 60 && sec > 0 ? 3600 / sec : null;
+}
+
 // Satz im Feed statt Tourname: „Lena war wandern“ / „Du warst wandern“ (Nutzer: schlicht; Sportart steckt im Satz). [3. Person, 2. Person]
 const DID: Record<Sport, [string, string]> = {
   wandern: ['war wandern', 'warst wandern'],

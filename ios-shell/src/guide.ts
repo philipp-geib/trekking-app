@@ -130,27 +130,25 @@ const meters = (m: number, en: boolean) => {
 };
 
 function phrase(g: Guide, en: boolean): string {
+  // ohne „2. Abzweigung“ (wie die Seite seit 8e32e27)
   const right = g.side === 'right';
-  const nth = g.ordinal && g.ordinal > 1 ? g.ordinal : 0;
   if (en) {
     const side = right ? 'right' : 'left';
-    const pre = nth ? `take the ${nth}${nth === 2 ? 'nd' : nth === 3 ? 'rd' : 'th'} turn ` : 'turn ';
     switch (g.kind) {
       case 'slight': return `keep slightly ${side}`;
-      case 'sharp': return `${pre}sharp ${side}`;
+      case 'sharp': return `turn sharp ${side}`;
       case 'uturn': return 'turn around';
       case 'curve': return `sharp ${side} bend`;
-      default: return `${pre}${side}`;
+      default: return `turn ${side}`;
     }
   }
   const side = right ? 'rechts' : 'links';
-  const pre = nth ? `${nth}. Abzweigung ` : '';
   switch (g.kind) {
     case 'slight': return `leicht ${side} halten`;
-    case 'sharp': return pre ? `${pre}scharf ${side}` : `scharf ${side} abbiegen`;
+    case 'sharp': return `scharf ${side} abbiegen`;
     case 'uturn': return 'wenden';
     case 'curve': return right ? 'scharfe Rechtskurve' : 'scharfe Linkskurve';
-    default: return pre ? `${pre}${side}` : `${side} abbiegen`;
+    default: return `${side} abbiegen`;
   }
 }
 

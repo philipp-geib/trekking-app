@@ -93,8 +93,10 @@ export async function startTour(): Promise<boolean> {
     if (!bg.granted) return false;
   }
   if (await Location.hasStartedLocationUpdatesAsync(TASK).catch(() => false)) return true;
+  // Highest = iPhone kCLLocationAccuracyBest (BestForNavigation nimmt zusätzlich Sensoren dazu, laut Apple nur fürs Gerät am Ladekabel – Akku);
+  // Android: beide = hohe Genauigkeit (GPS)
   await Location.startLocationUpdatesAsync(TASK, {
-    accuracy: Location.Accuracy.BestForNavigation,
+    accuracy: Location.Accuracy.Highest,
     distanceInterval: 5,
     activityType: Location.ActivityType.Fitness,
     pausesUpdatesAutomatically: false,
@@ -133,7 +135,7 @@ export async function setWatch(on: boolean, cb: (l: Loc) => void, onDenied: () =
     // mayShowUserSettingsDialog: false – sonst prüft Android bei ausgeschalteter „Google-Standortgenauigkeit“ erst die Einstellungen (Dialog);
     // abgelehnt oder ohne Netz nicht prüfbar → GPS startete nie (Nutzer 28.11.: „kein GPS in den Bergen“). GPS allein reicht.
     const w = await Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 3, mayShowUserSettingsDialog: false },
+      { accuracy: Location.Accuracy.Highest, distanceInterval: 3, mayShowUserSettingsDialog: false },
       (l) => cb(plain(l)),
     );
     // während des Startens abbestellt (Seite weg, App im Hintergrund) → gleich wieder aus, sonst lief GPS weiter
@@ -144,19 +146,29 @@ export async function setWatch(on: boolean, cb: (l: Loc) => void, onDenied: () =
   }
 }
 
-/** Einzelner Standort. null = nicht erlaubt; wirft 'off' (Ortung am Handy aus) bzw. 'nofix' (noch kein GPS-Signal).
- *  Läuft schon eine Abfrage, warten alle darauf – ohne Netz dauert der erste Fix Minuten, die Seite fragt alle 5 s nach. */
+/** Einzelner Standort. null = nicht erlaubt; wirft 'off' (Ortung am Handy aus), 'coarse' (Android: Standortgenauigkeit aus – drinnen
+ *  dann kein Fix, nur GPS) bzw. 'nofix' (noch kein GPS-Signal). Läuft schon eine Abfrage, warten alle darauf – die Seite fragt alle 5 s nach.
+ *  Höchstens 20 s: getCurrentPosition wartet ohne Fix sonst endlos, die Seite zeigte dann nur „Warte auf GPS-Signal …“ (Nutzer 30.11.). */
 let once: Promise<Loc | null> | null = null;
 export function currentPosition(): Promise<Loc | null> {
   once ??= (async () => {
     if ((await foregroundPermission()) !== 'granted') return null;
-    const last = await Location.getLastKnownPositionAsync({ maxAge: 10_000 }).catch(() => null);
+    const last = await Location.getLastKnownPositionAsync({ maxAge: 60_000 }).catch(() => null);
     if (last) return plain(last);
     try {
-      return plain(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false }));
+      const fix = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false });
+      return plain(await Promise.race([fix, new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 20_000))]));
     } catch {
-      throw new Error((await Location.hasServicesEnabledAsync().catch(() => true)) ? 'nofix' : 'off');
+      const st = await Location.getProviderStatusAsync().catch(() => null);
+      if (st && !st.locationServicesEnabled) throw new Error('off');
+      if (Platform.OS === 'android' && st?.networkAvailable === false) throw new Error('coarse');
+      throw new Error('nofix');
     }
   })().finally(() => (once = null));
   return once;
+}
+
+/** Android: Systemdialog „Standortgenauigkeit verbessern“ (WLAN/Mobilfunk mitnutzen) – nur auf Fingertipp der Seite. */
+export async function improveAccuracy(): Promise<void> {
+  if (Platform.OS === 'android') await Location.enableNetworkProviderAsync();
 }
