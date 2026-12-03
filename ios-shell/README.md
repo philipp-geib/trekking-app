@@ -26,14 +26,15 @@ Offizielle Anleitung: <https://docs.sidestore.io> (Reiter „iOS 18.0+“). Kurz
 7. Einstellungen → Datenschutz & Sicherheit → ganz unten **Entwicklermodus** an → Neustart → „Aktivieren“.
 8. LocalDevVPN → Connect. SideStore öffnen → **Settings** und zuerst Anisette einstellen (seit 20.11. nötig, sonst
    scheitert die Anmeldung mit 503/401 – am 22.11. so gelöst, Quelle SideStore-Issue #1745):
-   - **On-Device Anisette** aus
-   - **Anisette Server** → **„SideStore (New)“** (Nr. 5)
+   - **User Customizations** (unter Advanced Settings) → **Anisette Servers** einschalten – sonst fehlen die Punkte unten
+   - **On-Device Anisette** aus (steht auch dort)
    - **Reset adi.pb** → Header **behalten**
    - **Anisette Client Configuration** → genau so eintragen und **Save Overrides**:
      - Client Info: `<MacBookPro13,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>`
      - User Agent: `akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0`
    - SideStore ganz schließen (App-Umschalter hochwischen), neu öffnen.
-9. **Settings → Sign in with Apple ID** (dieselbe Apple-ID wie in iloader).
+9. **Settings → Sign in with Apple ID** (dieselbe Apple-ID wie in iloader). Erst danach erscheint in Settings
+   **Anisette Server** → **„SideStore (New)“** wählen.
 10. **My Apps** → neben SideStore auf **„7 DAYS“** tippen (bei Zertifikat-Frage „Yes“/„Refresh Now“).
 
 **TREKKING installieren**

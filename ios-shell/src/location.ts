@@ -6,6 +6,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
+import { pressureAt, startBaro, stopBaro } from './baro';
 import { guideStep } from './guide';
 import { groupLiveBackground } from './groupLive';
 import { kmBackground } from './km';
@@ -15,7 +16,7 @@ import { TASK } from './task';
 
 export type Loc = {
   timestamp: number;
-  coords: { latitude: number; longitude: number; accuracy: number | null; altitude: number | null; altitudeAccuracy: number | null; heading: number | null; speed: number | null };
+  coords: { latitude: number; longitude: number; accuracy: number | null; altitude: number | null; altitudeAccuracy: number | null; heading: number | null; speed: number | null; pressure?: number | null };
 };
 
 const plain = (l: Location.LocationObject): Loc => ({
@@ -28,6 +29,8 @@ const plain = (l: Location.LocationObject): Loc => ({
     altitudeAccuracy: l.coords.altitudeAccuracy,
     heading: l.coords.heading,
     speed: l.coords.speed,
+    // Luftdruck (hPa) aus src/baro.ts – nur während einer Tour (Höhenmeter wie Strava)
+    pressure: pressureAt(l.timestamp),
   },
 });
 
@@ -124,6 +127,7 @@ const servicesEnabled = () =>
 export async function startTour(): Promise<boolean> {
   if ((await foregroundPermission()) !== 'granted') return false;
   servicesOnAtStart = await servicesEnabled();
+  await startBaro();
   // Highest = iPhone kCLLocationAccuracyBest (BestForNavigation nimmt zusätzlich Sensoren dazu, laut Apple nur fürs Gerät am Ladekabel – Akku);
   // Android: beide = hohe Genauigkeit (GPS)
   await Location.startLocationUpdatesAsync(TASK, {
@@ -163,6 +167,7 @@ export async function reviveTour(): Promise<void> {
 
 export async function stopTour() {
   if (await Location.hasStartedLocationUpdatesAsync(TASK).catch(() => false)) await Location.stopLocationUpdatesAsync(TASK);
+  stopBaro();
   save(true);
 }
 

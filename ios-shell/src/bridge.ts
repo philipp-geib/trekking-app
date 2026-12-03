@@ -10,10 +10,11 @@
 // ensure (version 5): {type:'geo', op:'ensure', id} → window.__trekkingEnsure(id, 'ok'|'denied'|'off') – vor dem Aufzeichnen; Android schaltet die Ortung per Systemdialog ein.
 // selfUpdate: Android-App spielt neue Versionen selbst ein ({type:'selfUpdate'} = jetzt, mit einmaliger Freigabe).
 // groupLive: App schickt die Position der Gruppentour bei gesperrtem Bildschirm selbst ({type:'groupLive', url, anon, key, group}, src/groupLive.ts).
+// baro (buildNumber 14 / versionCode 12): Standorte einer Tour tragen coords.pressure (hPa, src/baro.ts) → Höhenmeter wie Strava.
 // insets: Ränder in CSS-Pixeln (Android zeichnet randlos, die WebView meldet sie aber nicht über env(safe-area-inset-*)).
 export const bridge = (platform: string, insets: { top: number; bottom: number }, build = 0, selfUpdate = false) => `(function () {
   if (window.TREKKING_SHELL) return;
-  window.TREKKING_SHELL = { version: 5, ensure: true, groupLive: true, speech: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
+  window.TREKKING_SHELL = { version: 5, baro: true, ensure: true, groupLive: true, speech: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
   var send = function (m) { window.ReactNativeWebView.postMessage(JSON.stringify(m)); };
   try { send({ type: 'boot' }); } catch (e) {}
   var watchers = {}, next = 1, pending = [], last = null;

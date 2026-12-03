@@ -12,9 +12,9 @@ export type KmState = { n: number; d: number; ms: number; sum: number; ref: numb
 export const KM_START: KmState = { n: 0, d: 0, ms: 0, sum: 0, ref: MIN_SPEED };
 
 /** Neuer Punkt `b` nach `a`, `moved` = gezählte Strecke (m, wie tour.distance). Gibt den neuen Stand und ggf. die Ansage zurück. */
-export function kmStep(s: KmState, a: P | undefined, b: P, moved: number): { s: KmState; say: Spoken | null } {
+export function kmStep(s: KmState, a: P | undefined, b: P, moved: number, sport?: string): { s: KmState; say: Spoken | null } {
   if (!a || b.seg || !(moved > 0)) return { s, say: null };
-  const step = movingStep(a, b, s.ref);
+  const step = movingStep(a, b, s.ref, sport);
   let { n, d, ms, sum } = s;
   let left = moved, lms = step.ms, lastKm = 0;
   while (d + left >= 1000) {

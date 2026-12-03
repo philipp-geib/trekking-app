@@ -2,8 +2,11 @@
 // gesperrtem Bildschirm). Nur geo als Abhängigkeit (die Hülle bindet die Datei direkt ein).
 import { distance } from './geo';
 
-/** Länger als so ohne nennenswerte Bewegung = Pause (Nutzer: Ampel, kurz stehen – ab 5 s raus). Punkte kommen nur, wenn man sich ≥ 3 m bewegt. */
-export const PAUSE_GAP = 5_000;
+/**
+ * Wie Strava (Nutzer 3.12.: „genauso wie Strava“): Pause = länger als 15 s langsamer als die Schwelle der Sportart (`restSpeed`);
+ * kürzer (Ampel, kurz stehen) zählt als Bewegung. Vorher: ab 5 s unter ⅓ des eigenen Tempos (Nutzer 21.11./27.11.).
+ */
+export const PAUSE_GAP = 15_000;
 /** Langsamstes Tempo, das noch als Bewegung zählt (m/s, ≈ 0,9 km/h). */
 export const MIN_SPEED = 0.25;
 /** Tempo über einem GPS-Sprung zählt nicht als Bezug (m/s). */
@@ -11,21 +14,35 @@ const MAX_REF = 30;
 
 type P = { lat: number; lng: number; time: number; seg?: boolean };
 
+/**
+ * Langsamer als das (m/s) = steht. Laufen wie Strava: langsamer als 30 min/Meile (0,89 m/s). Strava nennt sonst keine Werte –
+ * Wandern/Bergsport 0,3 (≈ 1 km/h, steil bergauf bleibt Bewegung), Rad 0,9, sonst 0,5. Sportart als Text (die Hülle bindet die Datei ohne sport.ts ein).
+ */
+export function restSpeed(sport?: string): number {
+  if (sport === 'laufen') return 0.89;
+  if (sport === 'rad' || sport === 'mtb' || sport === 'rennrad') return 0.9;
+  if (sport === 'wandern' || sport === 'bergwandern' || sport === 'klettersteig' || sport === 'schneeschuh' || sport === 'skitour') return 0.3;
+  return 0.5;
+}
+
 /** Bezugstempo = gleitender Schnitt über etwa so lange (ms). Früher nur das letzte Stück → GPS-Zittern (Wald, 10–20 m Genauigkeit)
  * hob den Bezug, das nächste normale Stück galt als „halb so schnell“ = Pause → Bewegungszeit 10–20 % zu kurz, Ø zu hoch (Nutzer 27.11.: 5,7 statt ~4,9 km/h). */
 const REF_WINDOW = 30_000;
 
 /**
- * Bewegungszeit (ms) von a nach b. Lücke > 5 s unter halbem Bezugstempo (`ref`, m/s, gleitender Schnitt) zählt nur mit diesem Tempo,
- * der Rest ist Pause; gleichmäßig langsam (steil bergauf) bleibt Bewegung. Gibt den neuen Bezug mit zurück.
+ * Bewegungszeit (ms) von a nach b. Länger als `PAUSE_GAP` unter der Schwelle (`restSpeed`) = Pause: dann zählt nur die Zeit, die man für
+ * das Stück mit dem eigenen Tempo (`ref`, gleitender Schnitt) gebraucht hätte – Punkte kommen nur alle paar Meter, ein langes Stück kann
+ * halb gelaufen, halb gestanden sein. `slow` = Stück gehört zu einer längeren langsamen Phase (tourStats sieht sie im Ganzen).
+ * Gibt den neuen Bezug mit zurück.
  */
-export function movingStep(a: P, b: P, ref: number): { ms: number; ref: number } {
+export function movingStep(a: P, b: P, ref: number, sport?: string, slow?: boolean): { ms: number; ref: number } {
   const dt = b.time - a.time;
   if (b.seg || dt <= 0) return { ms: 0, ref };
   const d = distance(a, b);
   const v = d / (dt / 1000);
   // am Anfang (Bezug noch Mindesttempo) gleich das erste Tempo nehmen
   const mix = () => (v > MAX_REF ? ref : Math.max(MIN_SPEED, ref <= MIN_SPEED ? v : ref + (v - ref) * Math.min(1, dt / REF_WINDOW)));
-  if (dt <= PAUSE_GAP || v >= ref / 3) return { ms: dt, ref: mix() };
-  return { ms: (d / ref) * 1000, ref };
+  const rest = restSpeed(sport);
+  if (v >= rest || (dt <= PAUSE_GAP && !slow)) return { ms: dt, ref: mix() };
+  return { ms: Math.min(dt, (d / Math.max(ref, rest)) * 1000), ref };
 }

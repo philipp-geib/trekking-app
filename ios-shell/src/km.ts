@@ -46,7 +46,7 @@ export function kmBackground(l: Loc) {
   k.kf = st.kf;
   if (!st.at) return;
   const point = { lat: st.at.lat, lng: st.at.lng, time: l.timestamp };
-  const r = kmStep(k.state, k.last, point, st.moved);
+  const r = kmStep(k.state, k.last, point, st.moved, k.sport);
   k.state = r.s;
   k.last = point;
   const s = k.stats;
