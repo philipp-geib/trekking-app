@@ -103,6 +103,7 @@ export const SAY = {
   rejoin: { de: 'Weg zurück zur Tour berechnet.', en: 'Found a way back to the tour.' },
   noWay: { de: 'Kein Netz für einen neuen Weg. Schau auf die Karte oder dreh um.', en: 'No connection for a new route. Check the map or turn back.' },
   rejoinGoal: { de: 'Neuer Weg zum Ziel berechnet.', en: 'Found a new way to the destination.' },
+  rejoinStart: { de: 'Weg zum Start der Tour berechnet.', en: 'Found a way to the start of the tour.' },
   voiceOn: { de: 'Sprachansagen an.', en: 'Voice guidance on.' },
   sample: { de: 'In 300 Metern rechts abbiegen.', en: 'In 300 metres, turn right.' },
 } satisfies Record<string, Spoken>;

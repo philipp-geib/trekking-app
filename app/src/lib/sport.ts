@@ -25,7 +25,7 @@ const BIKE = 'custom_trekking-rad-4';
 // MTB (Nutzer 28.11.: ähnlich wie Wandern – Pfade gern, große Straßen meiden, Radverbot nie)
 const MTB = 'custom_trekking-mtb-3';
 // Rennrad (Nutzer 28.11.): nur Asphalt, große Straßen nur mit Radweg
-const RACE = 'custom_trekking-rennrad-4';
+const RACE = 'custom_trekking-rennrad-5';
 
 export const SPORTS: Record<Sport, Info> = {
   wandern: { label: 'Wandern', icon: 'hiking', profiles: [FOOT, 'hiking-mountain'] },

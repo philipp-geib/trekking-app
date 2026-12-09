@@ -1,13 +1,31 @@
 // Mit SideStore installiert (kostenlose Apple-ID) läuft die App nach 7 Tagen ab. Das Ablaufdatum steht im eingebetteten
 // Profil (embedded.mobileprovision, XML-Teil im signierten Block). 2 Tage vorher Hinweis mit Knopf zu SideStore, dazu
 // Mitteilungen 1 Tag und 1 Stunde vor Ablauf (auch bei geschlossener App; Schalter „App erneuern“ in den Mitteilungs-Einstellungen
-// der Seite → {type:'expiryNotes', on}). Nach jedem Start neu geplant – ein Refresh in SideStore verschiebt sie also beim nächsten Öffnen.
+// der Seite → {type:'expiryNotes', on}). Nach jedem Start neu geplant. Ein Refresh in SideStore ändert embedded.mobileprovision nicht –
+// deshalb meldet die tägliche Kurzbefehle-Automation danach „Erneuerung melden“ (native/RenewIntent.swift → renewed.json): Ablauf = 7 Tage ab da.
 import { File, Paths } from 'expo-file-system';
 import { Alert, Linking } from 'react-native';
 import { scheduleNotes } from '../modules/local-notes';
 import { isEn } from './lang';
 
+const renewedFile = new File(Paths.document, 'renewed.json');
+const renewedAt = () => {
+  try {
+    return renewedFile.exists ? Number((JSON.parse(renewedFile.textSync()) as { at?: number }).at) || 0 : 0;
+  } catch {
+    return 0;
+  }
+};
+
+/** Späteres von eingebettetem Profil und gemeldeter Erneuerung (+ 7 Tage). */
 export function expiryDate(): Date | null {
+  const own = bundleExpiry();
+  if (!own) return null; // App Store / kein Profil
+  const renewed = renewedAt() + 7 * 86_400_000;
+  return renewed > own.getTime() ? new Date(renewed) : own;
+}
+
+function bundleExpiry(): Date | null {
   try {
     const f = new File(Paths.bundle, 'embedded.mobileprovision');
     if (!f.exists) return null;

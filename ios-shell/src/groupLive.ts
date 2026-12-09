@@ -1,23 +1,48 @@
 // Gruppentour bei gesperrtem Bildschirm (1.12.): die Web-App schläft dann, ihr 5-s-Abgleich (app/src/lib/groups.ts) steht – die anderen sahen
 // einen nach 30 s grau, nach 3 min gar nicht mehr. Die Hülle schickt deshalb im Hintergrund selbst Position + Strecke auf der Tour (alle 15 s)
 // per RPC group_live (supabase/schema.sql) mit einem Schlüssel je Tour (kein Anmelde-Token, das liefe nach 1 h ab). Vorn sendet die Web-App.
+// Lange Touren (6.12.): Einstellung auch in einer Datei – beendet das System die App im Hintergrund (Speicher) und startet sie nur für die
+// Ortung neu, war sie weg und es wurde nichts mehr gesendet. Der Schlüssel gilt 2 Tage (schema.sql), danach lehnt die DB still ab.
+import { File, Paths } from 'expo-file-system';
 import { guideAlong } from './guide';
 import type { Loc } from './location';
 
 type Cfg = { url: string; anon: string; key: string; group: string };
-let cfg: Cfg | null = null;
+const file = new File(Paths.document, 'group-live.json');
+let cfg: Cfg | null = (() => {
+  try {
+    return file.exists ? (JSON.parse(file.textSync()) as Cfg) : null;
+  } catch {
+    return null;
+  }
+})();
 let lastSent = 0;
 let busy = false;
+
+function keep(c: Cfg | null) {
+  try {
+    if (!c) {
+      if (file.exists) file.delete();
+      return;
+    }
+    if (!file.exists) file.create();
+    file.write(JSON.stringify(c));
+  } catch {
+    /* bleibt im Speicher */
+  }
+}
 
 /** {type:'groupLive', url, anon, key, group} von der Seite; key null = Gruppentour vorbei */
 export function setGroupLive(m: Record<string, unknown>) {
   const ok = typeof m.key === 'string' && typeof m.url === 'string' && typeof m.anon === 'string' && typeof m.group === 'string';
   cfg = ok ? { url: m.url as string, anon: m.anon as string, key: m.key as string, group: m.group as string } : null;
+  keep(cfg);
   lastSent = 0;
 }
 
 export function clearGroupLive() {
   cfg = null;
+  keep(null);
 }
 
 /** Neuester Punkt im Hintergrund – höchstens alle 15 s, bricht nach 10 s ab (Funkloch). */
