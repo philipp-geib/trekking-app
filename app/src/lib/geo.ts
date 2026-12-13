@@ -76,6 +76,13 @@ export function padBounds(b: Bounds, meters: number): Bounds {
   };
 }
 
+/** Rechteck auf mindestens `deg` Grad Höhe und gleich viele Meter Breite vergrößert (um die Mitte) – nicht bis aufs Haus heranzoomen. */
+export function minBounds(b: Bounds, deg: number): Bounds {
+  const dy = Math.max(0, deg - (b.north - b.south)) / 2;
+  const dx = Math.max(0, deg / Math.cos(b.north * RAD) - (b.east - b.west)) / 2;
+  return { north: b.north + dy, south: b.south - dy, east: b.east + dx, west: b.west - dx };
+}
+
 export type RouteMatch = {
   /** Abstand zur Route in Metern */
   distance: number;
@@ -170,3 +177,14 @@ export function formatDuration(ms: number): string {
 
 const DIRECTIONS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compassDirection = (deg: number) => DIRECTIONS[Math.round(norm360(deg) / 22.5) % 16];
+
+/** Kleinster und größter Wert; null bei leerer Liste. Schleife statt `Math.min(...liste)` – das wirft in Safari ab ~65.000 Werten. */
+export function minMax(nums: number[]): [number, number] | null {
+  if (!nums.length) return null;
+  let lo = nums[0], hi = nums[0];
+  for (const n of nums) {
+    if (n < lo) lo = n;
+    if (n > hi) hi = n;
+  }
+  return [lo, hi];
+}

@@ -1,0 +1,30 @@
+# Knotenpunkte sammeln: Rad-/Wander-Knotenpunktnetze und Radwege (NL/BE/LU/DE) von Overpass in Supabase Storage (Bucket `knoten`), damit die App
+# sie direkt hat statt am iPhone über Overpass zu laden (Nutzer 13.12.). Täglich, holt aber nur Fällige (Knoten nach 30, Radwege nach 60 Tagen) –
+# so macht ein abgebrochener Lauf am nächsten Tag weiter; nichts fällig ≈ 1 min. Bei Änderung am Skript einmal.
+# Braucht das Geheimnis SUPABASE_SERVICE_KEY (Supabase → Project Settings → API Keys → service_role).
+# Bricht nach 320 min sauber ab.
+name: Knotenpunkte sammeln
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+concurrency: knotenpunkte
+permissions:
+  contents: read
+jobs:
+  sammeln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            app/src/lib
+            app/scripts/knoten
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sammeln
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node --experimental-strip-types app/scripts/knoten/sammeln.mjs

@@ -31,6 +31,8 @@ import { watchGps } from './modules/gps-watch';
 import { hideEdgeEffects } from './modules/edge-effect';
 
 const HOME = 'https://trek-king.pages.dev';
+/** Adresse gehört zu TREKKING (genau dieser Ursprung – „…pages.dev.evil.tld“ fing mit HOME an und galt als eigene Seite) */
+const inApp = (url: string) => url === HOME || (url.startsWith(HOME) && /^[/?#]/.test(url.charAt(HOME.length)));
 /** Build-Nummer aus app.json (beim Bauen eingebettet) – höher als in /app/version.json = aktuell */
 const BUILD = Number(Platform.OS === 'android' ? Constants.expoConfig?.android?.versionCode : Constants.expoConfig?.ios?.buildNumber) || 0;
 const TEAL = '#438482';
@@ -83,11 +85,15 @@ function insets() {
 
 /** Einladungs-/App-Link trekking://open?to=/pfad → Pfad innerhalb von TREKKING (sonst null) */
 function target(url: string | null | undefined): string | null {
+  // App Link (Android): Knopf „Direkt anmelden“ aus der Code-Mail
+  const a = url?.match(/^https:\/\/trek-king\.pages\.dev(\/anmelden(?:\?[^#\\]*)?)$/);
+  if (a) return a[1];
   const m = url?.match(/^trekking:\/\/open\?to=([^#]+)/);
   if (!m) return null;
   try {
     const to = decodeURIComponent(m[1]);
-    return to.startsWith('/') && !to.startsWith('//') ? to : null;
+    // kein „//host“ und kein „/\\host“ (Browser lesen den Rückstrich wie einen Schrägstrich → fremde Seite in der App samt Brücke, Sicherheit 13.12.)
+    return to.startsWith('/') && !to.startsWith('//') && !to.includes('\\') ? to : null;
   } catch {
     return null;
   }
@@ -422,6 +428,10 @@ function Shell() {
         case 'bar':
           setBar(barFor(typeof m.color === 'string' ? m.color : null));
           break;
+        case 'settings':
+          // Einstellungen dieser App (Standort gesperrt → Berechtigungen), Seite bietet es nur an, wenn die App es kann
+          void Linking.openSettings();
+          break;
         case 'google':
           if (typeof m.url === 'string' && m.url.startsWith('https://accounts.google.com/'))
             void WebBrowser.openAuthSessionAsync(m.url, 'trekking://google').then((r) => {
@@ -468,7 +478,12 @@ function Shell() {
           alive.current = null;
         }}
         // iOS 26: Schleier unter der Statusleiste aus (Seite zeichnet bis an den Rand, Nutzer 30.11.)
-        onLoadEnd={hideEdgeEffects}
+        onLoadEnd={() => {
+          hideEdgeEffects();
+          // Android: Einspritzen bei onPageStarted kann verloren gehen (Neuladen nach beendetem Web-Prozess) → hier nochmal; die Brücke
+          // legt sich nur einmal an bzw. trägt bei der Ersatz-Brücke der Seite (index.html) die Angaben dieser App nach
+          if (ANDROID) web.current?.injectJavaScript(BRIDGE);
+        }}
         onError={() => setFailed(true)}
         // System hat den Web-Prozess beendet (iOS im Hintergrund bei Speichermangel, Android-Renderer weg) → sonst bleibt nur die
         // Hintergrundfarbe stehen, bis man die App ganz schließt (Nutzer 26.11.: „Startbildschirm sehr lange blau“)
@@ -494,13 +509,16 @@ function Shell() {
             return false;
           }
           // Fremde Seiten (Quellen, Lawinendienste …) im Browser öffnen, die App bleibt auf TREKKING
-          if (r.isTopFrame && /^https?:/.test(r.url) && !r.url.startsWith(HOME)) {
+          if (r.isTopFrame && /^https?:/.test(r.url) && !inApp(r.url)) {
             void Linking.openURL(r.url);
             return false;
           }
           return true;
         }}
-        onOpenWindow={(e: WebViewOpenWindowEvent) => void Linking.openURL(e.nativeEvent.targetUrl)}
+        onOpenWindow={(e: WebViewOpenWindowEvent) => {
+          // nur Web, Mail, Telefon – keine App-Links (trekking://, intent:) aus Seiteninhalten
+          if (/^(https?|mailto|tel):/i.test(e.nativeEvent.targetUrl)) void Linking.openURL(e.nativeEvent.targetUrl);
+        }}
         onNavigationStateChange={(st: { canGoBack: boolean }) => {
           canBack.current = st.canGoBack;
         }}

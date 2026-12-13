@@ -20,12 +20,14 @@ type Info = {
 // Eigene BRouter-Profile (app/public/routing, Kopie der Standard-Profile mit milderen Kosten für große Straßen – Nutzer 21.11.:
 // lieber direkt auf der Hauptstraße als Umwege; die Farbe der Wegeart zeigt den Verkehr). planner.ts lädt sie bei Bedarf hoch,
 // klappt das nicht, gilt das Standard-Profil dahinter.
-const FOOT = 'custom_trekking-fuss-5';
+const FOOT = 'custom_trekking-fuss-7';
 const BIKE = 'custom_trekking-rad-4';
 // MTB (Nutzer 28.11.: ähnlich wie Wandern – Pfade gern, große Straßen meiden, Radverbot nie)
 const MTB = 'custom_trekking-mtb-3';
 // Rennrad (Nutzer 28.11.): nur Asphalt, große Straßen nur mit Radweg
 const RACE = 'custom_trekking-rennrad-5';
+/** Rennrad mit Wegpunkt auf unbefestigtem Weg (Nutzer 12.12.): Schotter/Pfad milder (wege.json `varianten`), nur für die Abschnitte an diesem Punkt */
+export const RACE_ROUGH = ['custom_trekking-rennrad-schotter-1', 'trekking'];
 
 export const SPORTS: Record<Sport, Info> = {
   wandern: { label: 'Wandern', icon: 'hiking', profiles: [FOOT, 'hiking-mountain'] },

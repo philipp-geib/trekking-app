@@ -277,11 +277,6 @@ export function guideText(kind: TurnKind, side?: Side): string {
   }
 }
 
-/** Symbol für einen Knick (AR: Pfeil an der nächsten Kurve) */
-export function bendIcon(angle: number) {
-  return icon(kindOf(angle), angle > 0 ? 'right' : 'left');
-}
-
 function kindOf(angle: number): TurnKind {
   const a = Math.abs(angle);
   return a > 160 ? 'uturn' : a >= 120 ? 'sharp' : a >= 55 ? 'turn' : 'slight';

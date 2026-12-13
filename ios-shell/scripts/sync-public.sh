@@ -15,5 +15,10 @@ cp app/src/lib/{geo,turns,kmVoice,moving,spoken,trackFilter,sport,hiking,sportPo
 cp ios-shell/public/README.md "$DST/README.md"
 cp ios-shell/public/workflows/ipa.yml "$DST/.github/workflows/ipa.yml"
 cp ios-shell/public/workflows/apk.yml "$DST/.github/workflows/apk.yml"
+# Knotenpunkte sammeln (läuft dort kostenlos, Secret SUPABASE_SERVICE_KEY): Skript + seine zwei Rechenmodule
+mkdir -p "$DST/app/scripts/knoten"
+cp app/scripts/knoten/sammeln.mjs "$DST/app/scripts/knoten/"
+cp app/src/lib/{bikeQueries,bikeRoutes}.ts "$DST/app/src/lib/"
+cp ios-shell/public/workflows/knoten.yml "$DST/.github/workflows/knoten.yml"
 printf 'node_modules/\n.expo/\n/ios-shell/ios/\n/ios-shell/android/\n*.ipa\n*.apk\n' > "$DST/.gitignore"
 echo "Gespiegelt: $(git rev-parse --short HEAD)"

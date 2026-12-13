@@ -20,7 +20,7 @@
     "ios": {
       "bundleIdentifier": "de.philippgeib.trekking.app",
       "supportsTablet": false,
-      "buildNumber": "16",
+      "buildNumber": "17",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -81,7 +81,15 @@
     ],
     "android": {
       "package": "de.philippgeib.trekking.app",
-      "versionCode": 13,
+      "versionCode": 14,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "trek-king.pages.dev", "pathPrefix": "/anmelden" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/android/icon-fg.png",
         "backgroundImage": "./assets/android/icon-bg.png",
