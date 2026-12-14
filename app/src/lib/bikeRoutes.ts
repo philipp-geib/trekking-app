@@ -289,7 +289,7 @@ function placeNear(p: P, places: BikePlace[]): string | undefined {
 }
 
 /** Titel-Route bevorzugt: eigene Namen (rcn „Vennbahn“) vor D-Routen und EuroVelo (die nennt `also`) */
-const NET_PREF: Record<string, number> = { lcn: 0, rcn: 0, ncn: 1, icn: 2 };
+const NET_PREF: Record<string, number> = { lcn: 0, rcn: 0, ncn: 1, icn: 2, lwn: 0, rwn: 0, nwn: 1, iwn: 2 };
 
 type Strand = {
   c: P[];
@@ -467,7 +467,8 @@ const idOf = (a: P, b: P, len: number) => {
 };
 
 /** Abschnitte des ganzen Netzes der geladenen Zellen (gleiche Route aus mehreren Zellen zusammengelegt, gemeinsame Wege nur einmal) */
-export function bikeSections(cells: BikeCell[]): BikeSection[] {
+/** `foot`: Wanderwege (Abschnitte mit Wander-Symbol, Ids `h…`) */
+export function bikeSections(cells: BikeCell[], foot = false): BikeSection[] {
   const ways = new Map<number, BikeWay>();
   const rels = new Map<number, BikeRef>();
   const relsOf = new Map<number, number[]>();
@@ -530,7 +531,8 @@ export function bikeSections(cells: BikeCell[]): BikeSection[] {
       const fromName = a.name || placeNear(s.c[0], pl);
       const toName = b.name || placeNear(s.c[s.c.length - 1], pl);
       out.push({
-        id: idOf(s.c[0], s.c[s.c.length - 1], length),
+        id: `${foot ? 'h' : ''}${idOf(s.c[0], s.c[s.c.length - 1], length)}`,
+        ...(foot ? { foot } : {}),
         rel: r.id,
         name: r.name,
         ref: r.ref,

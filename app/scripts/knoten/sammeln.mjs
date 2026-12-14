@@ -4,9 +4,9 @@
 // Die App liest dort zuerst (lib/bikeRoutesLoad `fromVorrat`), Overpass nur außerhalb.
 //   SUPABASE_SERVICE_KEY=… node --experimental-strip-types scripts/knoten/sammeln.mjs
 // Umgebung: KNOTEN_KACHELN="50,5 50,6" (nur diese 1°-Kacheln), KNOTEN_ALTER=30 (Tage; jüngere Kacheln überspringen, Radwege doppelt so lange),
-// KNOTEN_MINUTEN=320 (danach sauber aufhören – nächster Lauf macht weiter), KNOTEN_NETZ=bike|foot|route.
+// KNOTEN_MINUTEN=320 (danach sauber aufhören – nächster Lauf macht weiter), KNOTEN_NETZ=bike|foot|route|hike (hike = Wanderwege wie Eifelsteig, Nutzer 14.12.).
 // Läuft täglich (nur, was fällig ist) als GitHub-Aktion „Knotenpunkte sammeln“ (.github/workflows/knotenpunkte.yml).
-import { BIKE_RELS, bikeQuery, knotFile, knotQuery, KNOT_BUCKET, SIZE } from '../../src/lib/bikeQueries.ts';
+import { BIKE_RELS, HIKE_RELS, bikeQuery, knotFile, knotQuery, KNOT_BUCKET, SIZE } from '../../src/lib/bikeQueries.ts';
 import { parseBikeOverpass, parseKnotOverpass, simplify } from '../../src/lib/bikeRoutes.ts';
 
 const URL = 'https://tdvsadiodtpmwmywrfzn.supabase.co';
@@ -18,7 +18,7 @@ if (!KEY) {
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const AGE = Number(process.env.KNOTEN_ALTER ?? 30) * 864e5;
 const END = Date.now() + Number(process.env.KNOTEN_MINUTEN ?? 320) * 60e3;
-const KINDS = process.env.KNOTEN_NETZ ? [process.env.KNOTEN_NETZ] : ['foot', 'bike', 'route'];
+const KINDS = process.env.KNOTEN_NETZ ? [process.env.KNOTEN_NETZ] : ['foot', 'bike', 'hike', 'route'];
 // je Netz: Übersicht (welche Zellen), Abfrage und Auswertung einer Zelle (null = Antwort unvollständig)
 const NETS = {
   bike: { rels: `rel["route"="bicycle"]["network:type"="node_network"]`, age: AGE, query: (k, sub) => knotQuery(k, false, sub), parse: (j) => parseKnotOverpass(j, 'rcn_ref'), has: (c) => c.ways.length || c.knots.length },
@@ -27,6 +27,14 @@ const NETS = {
     rels: BIKE_RELS,
     age: AGE * 2,
     query: (k, sub) => bikeQuery(k, sub),
+    parse: (j) => (j?.elements?.some((e) => e.type === 'count') ? parseBikeOverpass(j) : null),
+    has: (c) => c.rels.length,
+    slim: (c) => ({ ...c, ways: c.ways.map((w) => ({ ...w, c: simplify(w.c) })) }),
+  },
+  hike: {
+    rels: HIKE_RELS,
+    age: AGE * 2,
+    query: (k, sub) => bikeQuery(k, sub, true),
     parse: (j) => (j?.elements?.some((e) => e.type === 'count') ? parseBikeOverpass(j) : null),
     has: (c) => c.rels.length,
     slim: (c) => ({ ...c, ways: c.ways.map((w) => ({ ...w, c: simplify(w.c) })) }),
@@ -123,8 +131,9 @@ async function remove(paths) {
 const mk = await fetch(`${URL}/storage/v1/bucket`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: KNOT_BUCKET, name: KNOT_BUCKET, public: true }) });
 console.log(`Bucket: ${mk.status}`);
 const old = await fetch(`${URL}/storage/v1/object/public/${KNOT_BUCKET}/index.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
+const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
 idx.route ??= { tiles: {}, cells: {} };
+idx.hike ??= { tiles: {}, cells: {} };
 const saveIdx = () => put('index.json', { ...idx, at: new Date().toISOString() });
 
 let done = 0, failed = 0;
@@ -178,5 +187,5 @@ outer: for (const kind of KINDS) {
   }
 }
 await saveIdx();
-console.log(`Fertig: ${done} Kacheln neu, ${failed} gescheitert, Zellen Knoten Rad ${Object.keys(idx.bike.cells).length}, Wandern ${Object.keys(idx.foot.cells).length}, Radwege ${Object.keys(idx.route.cells).length}`);
+console.log(`Fertig: ${done} Kacheln neu, ${failed} gescheitert, Zellen Knoten Rad ${Object.keys(idx.bike.cells).length}, Wandern ${Object.keys(idx.foot.cells).length}, Radwege ${Object.keys(idx.route.cells).length}, Wanderwege ${Object.keys(idx.hike.cells).length}`);
 if (!done && failed) process.exit(1);

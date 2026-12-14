@@ -21,11 +21,14 @@ const roles = (b: string) => ['""', '"forward"', '"main"'].map((role) => `way(r.
 /** Radrouten ohne Knotenpunkt-Netze (auch für die Kachel-Übersicht der Sammel-Aktion) */
 export const BIKE_RELS = `rel["route"="bicycle"]["network"~"^(icn|ncn|rcn)$"]["network:type"!="node_network"]`;
 
-/** Abfrage einer Zelle: Radrouten (ohne Knotenpunkt-Netze) mit ihren Wegen in der Zelle, danach Orte; Zählung = Antwort vollständig */
-export function bikeQuery(k: string, sub?: Sub): string {
+/** markierte Wanderwege (Eifelsteig, Rheinsteig, regionale Wege; Nutzer 14.12.), ohne Knotenpunkt-Netze und ohne lokale Rundwege (zu dicht) */
+export const HIKE_RELS = `rel["route"~"^(hiking|foot)$"]["network"~"^(iwn|nwn|rwn)$"]["network:type"!="node_network"]`;
+
+/** Abfrage einer Zelle: Rad- bzw. Wanderrouten (ohne Knotenpunkt-Netze) mit ihren Wegen in der Zelle, danach Orte; Zählung = Antwort vollständig */
+export function bikeQuery(k: string, sub?: Sub, foot = false): string {
   const b = boxOf(k, 0, sub);
   return (
-    `[out:json][timeout:${limit(sub) || 50}];${BIKE_RELS}(${b})->.rs;.rs out count;` +
+    `[out:json][timeout:${limit(sub) || 50}];${foot ? HIKE_RELS : BIKE_RELS}(${b})->.rs;.rs out count;` +
     `foreach.rs->.r(.r out tags;(${roles(b)});out geom;);node["place"~"^(city|town|village)$"](${boxOf(k, PAD, sub)});out tags;`
   );
 }
@@ -41,8 +44,8 @@ export function knotQuery(k: string, foot = false, sub?: Sub): string {
 
 /** Vorrat der Knotenpunkte und Radwege (Supabase Storage, Bucket `knoten`, von der Aktion „Knotenpunkte sammeln“) */
 export const KNOT_BUCKET = 'knoten';
-/** Netz im Vorrat: Rad-Knotenpunkte, Wander-Knotenpunkte, Radwege */
-export type VorratKind = 'bike' | 'foot' | 'route';
+/** Netz im Vorrat: Rad-Knotenpunkte, Wander-Knotenpunkte, Radwege, Wanderwege */
+export type VorratKind = 'bike' | 'foot' | 'route' | 'hike';
 /** Dateiname einer Zelle im Vorrat: `bike/203_24.json` */
 export const knotFile = (kind: VorratKind, k: string) => `${kind}/${k.replace(',', '_')}.json`;
 /** Kachel (1°) einer Zelle – der Vorrat merkt je Kachel, ob sie vollständig gesammelt ist */
@@ -53,4 +56,4 @@ export const tileOf = (k: string) => {
 /** Verzeichnis des Vorrats: je Netz die vollständig gesammelten Kacheln und die Zellen mit Daten (Zeitstempel ms);
  * Zelle einer gesammelten Kachel ohne Eintrag = dort kein Netz */
 export type KnotPart = { tiles: Record<string, number>; cells: Record<string, number> };
-export type KnotIndex = { v: 1; at: string; bike: KnotPart; foot: KnotPart; route?: KnotPart };
+export type KnotIndex = { v: 1; at: string; bike: KnotPart; foot: KnotPart; route?: KnotPart; hike?: KnotPart };
