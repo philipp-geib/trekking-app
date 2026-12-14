@@ -5,6 +5,7 @@
 // Android: dasselbe als Mitteilung der Aufzeichnung (modules/live-note, ab Android 16 „Live-Update“), Inhalt aus noteContent().
 import { Platform } from 'react-native';
 import * as LiveActivity from 'expo-live-activity';
+import { endLiveActivities } from '../modules/live-end';
 import { showLiveNote, type LiveNote } from '../modules/live-note';
 import { TASK } from './task';
 import { MOTION } from '../../app/src/lib/sportPose';
@@ -125,7 +126,11 @@ function render() {
   const state = activityState(frame, stats, hint, figFrame);
   try {
     if (id) LiveActivity.updateActivity(id, state);
-    else id = LiveActivity.startActivity(state, CONFIG) || null;
+    else {
+      id = LiveActivity.startActivity(state, CONFIG) || null;
+      // Neue Aktivität: alte aus einem früheren App-Prozess weg (Kennung ging verloren → hätte nach dem Speichern weiter „läuft“ gezeigt)
+      if (id) endLiveActivities(id);
+    }
   } catch {
     // Live-Aktivitäten aus (Einstellungen) oder iOS < 16.2
   }
@@ -175,10 +180,13 @@ export function activityStop() {
   hint = null;
   stats = { distance: 0, up: 0, down: 0 };
   if (ANDROID) last = ''; // Mitteilung verschwindet mit dem Dienst
-  if (!IOS || !id) return;
+  if (!IOS) return;
   const was = id;
   id = null;
   last = '';
+  // Alle beenden, nicht nur die bekannte: nach einem Neustart der App im Hintergrund kennt die Hülle die Kennung nicht mehr (Nutzer 14.12.)
+  endLiveActivities();
+  if (!was) return;
   try {
     LiveActivity.stopActivity(was, { title: 'TREKKING' });
   } catch {
