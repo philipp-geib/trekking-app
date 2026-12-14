@@ -44,7 +44,8 @@ const buffer: Loc[] = (() => {
 })();
 let unsaved = 0;
 function save(force = false) {
-  if (!force && ++unsaved < 20) return;
+  // im Hintergrund öfter sichern: beendet iOS die App, sind sonst bis zu 19 Punkte (~1–2 min Gehen) weg
+  if (!force && ++unsaved < (AppState.currentState === 'active' ? 20 : 5)) return;
   unsaved = 0;
   try {
     if (!store.exists) store.create();
@@ -64,11 +65,23 @@ export function setDeliver(fn: ((l: Loc) => boolean) | null) {
   deliver = fn;
 }
 
-/** Gesammelte Punkte abholen (nach dem Entsperren). */
+/** Gesammelte Punkte abholen (nach dem Entsperren) – nur für alte Seiten ohne Quittung. */
 export function takeBuffer(): Loc[] {
   const out = buffer.splice(0);
   save(true);
   return out;
+}
+
+/** Gesammelte Punkte ansehen, ohne sie herauszunehmen: erst die Quittung der Seite (`ackBuffer`) räumt sie weg.
+ *  Nutzer 14.12.: iOS hatte die Seite während 27 min Pause beendet, beim Zurückholen gingen die Punkte an die tote Seite und waren weg (~8 min Gehen). */
+export const peekBuffer = (): Loc[] => buffer.slice();
+
+/** Seite hat alle Punkte bis einschließlich `upTo` übernommen. */
+export function ackBuffer(upTo: number) {
+  const keep = buffer.filter((l) => l.timestamp > upTo);
+  if (keep.length === buffer.length) return;
+  buffer.splice(0, buffer.length, ...keep);
+  save(true);
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ data, error }) => {

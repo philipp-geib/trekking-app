@@ -25,7 +25,7 @@ import { savePhoto } from './src/photos';
 import { inboxBadge, inboxNote } from './src/inbox';
 import { shareFile, shareText } from './src/files';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
-import { currentPosition, ensureLocation, gpsOn, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
+import { currentPosition, ensureLocation, gpsOn, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, peekBuffer, ackBuffer, type Loc } from './src/location';
 import { setAppIcon } from './modules/app-icon';
 import { showWhenLocked } from './modules/lock-screen';
 import { watchGps } from './modules/gps-watch';
@@ -179,10 +179,14 @@ function Shell() {
   const updateWatchRef = useRef(updateWatch);
   updateWatchRef.current = updateWatch;
 
-  /** Im Hintergrund gesammelte Punkte an die Seite (erst, wenn sie bereit ist). */
+  /** Seite quittiert übernommene Punkte ({type:'replayed', upTo}) – sie meldet das mit {type:'ready', ack: true}. */
+  const acks = useRef(false);
+  /** Im Hintergrund gesammelte Punkte an die Seite (erst, wenn sie bereit ist). Mit Quittung bleiben sie im Puffer, bis die Seite sie
+   *  bestätigt: war die Seite tot (iOS beendet sie im Hintergrund, die App merkt es erst danach), kommen sie nach dem Neuladen bei „ready“
+   *  noch einmal. Doppelte verwirft die Seite (älter als der letzte Punkt). */
   const flush = useCallback(() => {
     if (!ready.current) return;
-    const b = takeBuffer();
+    const b = acks.current ? peekBuffer() : takeBuffer();
     if (b.length) inject(`window.__trekkingReplay && window.__trekkingReplay(${JSON.stringify(b)})`);
   }, [inject]);
 
@@ -327,6 +331,11 @@ function Shell() {
         return;
       }
       switch (m.type) {
+        case 'replayed':
+          if (typeof m.upTo === 'number') ackBuffer(m.upTo);
+          // inzwischen Neues gesammelt (live geht erst bei leerem Puffer) → gleich hinterher
+          if (peekBuffer().length) flush();
+          break;
         case 'pong':
           if (alive.current) clearTimeout(alive.current);
           alive.current = null;
@@ -337,6 +346,7 @@ function Shell() {
           break;
         case 'ready':
           ready.current = true;
+          acks.current = m.ack === true;
           if (lastLoc.current && Date.now() - lastLoc.current.timestamp < 60_000) sendGeo(lastLoc.current);
           flush();
           sendInsets();
@@ -524,8 +534,9 @@ function Shell() {
           return true;
         }}
         onOpenWindow={(e: WebViewOpenWindowEvent) => {
-          // nur Web, Mail, Telefon – keine App-Links (trekking://, intent:) aus Seiteninhalten
-          if (/^(https?|mailto|tel):/i.test(e.nativeEvent.targetUrl)) void Linking.openURL(e.nativeEvent.targetUrl);
+          // nur Web, Mail, Telefon und das eigene Update über SideStore – keine App-Links (trekking://, intent:) aus Seiteninhalten
+          const u = e.nativeEvent.targetUrl;
+          if (/^(https?|mailto|tel):/i.test(u) || u.startsWith('sidestore://install?url=https%3A%2F%2Ftrek-king.pages.dev%2Fapp%2FTREKKING.ipa')) void Linking.openURL(u);
         }}
         onNavigationStateChange={(st: { canGoBack: boolean }) => {
           canBack.current = st.canGoBack;
