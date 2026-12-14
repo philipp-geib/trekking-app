@@ -21,12 +21,12 @@ const END = Date.now() + Number(process.env.KNOTEN_MINUTEN ?? 320) * 60e3;
 const KINDS = process.env.KNOTEN_NETZ ? [process.env.KNOTEN_NETZ] : ['foot', 'bike', 'route'];
 // je Netz: Übersicht (welche Zellen), Abfrage und Auswertung einer Zelle (null = Antwort unvollständig)
 const NETS = {
-  bike: { rels: `rel["route"="bicycle"]["network:type"="node_network"]`, age: AGE, query: (k) => knotQuery(k), parse: (j) => parseKnotOverpass(j, 'rcn_ref'), has: (c) => c.ways.length || c.knots.length },
-  foot: { rels: `rel["route"="hiking"]["network:type"="node_network"]`, age: AGE, query: (k) => knotQuery(k, true), parse: (j) => parseKnotOverpass(j, 'rwn_ref'), has: (c) => c.ways.length || c.knots.length },
+  bike: { rels: `rel["route"="bicycle"]["network:type"="node_network"]`, age: AGE, query: (k, sub) => knotQuery(k, false, sub), parse: (j) => parseKnotOverpass(j, 'rcn_ref'), has: (c) => c.ways.length || c.knots.length },
+  foot: { rels: `rel["route"="hiking"]["network:type"="node_network"]`, age: AGE, query: (k, sub) => knotQuery(k, true, sub), parse: (j) => parseKnotOverpass(j, 'rwn_ref'), has: (c) => c.ways.length || c.knots.length },
   route: {
     rels: BIKE_RELS,
     age: AGE * 2,
-    query: bikeQuery,
+    query: (k, sub) => bikeQuery(k, sub),
     parse: (j) => (j?.elements?.some((e) => e.type === 'count') ? parseBikeOverpass(j) : null),
     has: (c) => c.rels.length,
     slim: (c) => ({ ...c, ways: c.ways.map((w) => ({ ...w, c: simplify(w.c) })) }),
@@ -45,9 +45,9 @@ const far = (t) => {
 };
 TILES.sort((x, y) => far(x) - far(y));
 
-async function overpass(ql) {
+async function overpass(ql, tries = 8) {
   let last = '';
-  for (let a = 0; a < 8; a++) {
+  for (let a = 0; a < tries; a++) {
     const url = SERVERS[a % SERVERS.length];
     try {
       const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(ql), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'TREKKING Knotenpunkte (monatlich)' }, signal: AbortSignal.timeout(240e3) });
@@ -58,10 +58,50 @@ async function overpass(ql) {
     } catch (e) {
       last = `${new globalThis.URL(url).hostname} ${e.message}`;
       console.log(`  versuch ${a + 1}: ${last}`);
-      await sleep(Math.min(120e3, 10e3 * (a + 1)));
+      if (a < tries - 1) await sleep(Math.min(120e3, 10e3 * (a + 1)));
     }
   }
   throw new Error(`Overpass gescheitert: ${last}`);
+}
+
+// Zellen gleicher Art zusammenlegen (Stücke einer geteilten Zelle): Verbindungen/Wege je id, Knoten/Orte je Lage
+function merge(parts) {
+  const rels = new Map(), ways = new Map(), pts = new Map();
+  const ptKey = parts[0].knots ? 'knots' : 'places';
+  for (const c of parts) {
+    for (const r of c.rels) {
+      const have = rels.get(r.id);
+      if (!have) rels.set(r.id, { ...r, ways: [...r.ways] });
+      else for (const w of r.ways) if (!have.ways.includes(w)) have.ways.push(w);
+    }
+    for (const w of c.ways) if (!ways.has(w.id)) ways.set(w.id, w);
+    for (const p of c[ptKey]) pts.set(`${p.ref ?? p.name}@${p.lat},${p.lng}`, p);
+  }
+  return { rels: [...rels.values()], ways: [...ways.values()], [ptKey]: [...pts.values()] };
+}
+// Zelle holen; zu dicht (Overpass bricht ab) → in 2 × 2, dann 4 × 4 Stücke teilen (Nutzer 14.12.: Rad-Kacheln um NL/BE hingen stundenlang).
+// Das Ergebnis bleibt eine Zelle im selben Format – die App merkt nichts davon.
+async function cellOf(net, k) {
+  const one = async (sub, tries) => {
+    const c = net.parse(await overpass(net.query(k, sub), tries));
+    if (!c) throw new Error(`Zelle ${k}${sub ? ` (${sub})` : ''}: Antwort ohne Zählung`);
+    return c;
+  };
+  try {
+    return await one(undefined, 2);
+  } catch (e) {
+    console.log(`  ${k}: ${e.message} → in Stücken`);
+  }
+  for (const n of [2, 4]) {
+    try {
+      const parts = [];
+      for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) parts.push(await one([n, a, b], n === 4 ? 4 : 2));
+      return merge(parts);
+    } catch (e) {
+      if (n === 4) throw e;
+      console.log(`  ${k}: ${e.message} → feiner`);
+    }
+  }
 }
 
 const auth = { Authorization: `Bearer ${KEY}`, apikey: KEY };
@@ -113,8 +153,7 @@ outer: for (const kind of KINDS) {
       console.log(`${kind} ${tile}: ${(bb.elements ?? []).length} Verbindungen, ${want.size} Zellen`);
       const got = {};
       for (const k of want) {
-        const cell = net.parse(await overpass(net.query(k)));
-        if (!cell) throw new Error(`Zelle ${k}: Antwort ohne Zählung`);
+        const cell = await cellOf(net, k);
         if (net.has(cell)) {
           await put(knotFile(kind, k), net.slim ? net.slim(cell) : cell);
           got[k] = Date.now();

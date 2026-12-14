@@ -6,30 +6,36 @@ export const SIZE = 0.25;
 /** Orte bzw. Knoten etwas über die Zelle hinaus (Abschnittsenden an der Kante) */
 export const PAD = 0.02;
 
-const boxOf = (k: string, pad = 0) => {
+/** Teil einer Zelle für die Sammel-Aktion (dichte Netze sprengen sonst die Overpass-Zeit): n × n Stücke, Stück [a, b] */
+export type Sub = [n: number, a: number, b: number];
+const boxOf = (k: string, pad = 0, sub?: Sub) => {
   const [i, j] = k.split(',').map(Number);
-  return [i * SIZE - pad, j * SIZE - pad, (i + 1) * SIZE + pad, (j + 1) * SIZE + pad].map((v) => v.toFixed(4)).join(',');
+  const [n, a, b] = sub ?? [1, 0, 0];
+  const d = SIZE / n;
+  const s = i * SIZE + a * d, w = j * SIZE + b * d;
+  return [s - pad, w - pad, s + d + pad, w + d + pad].map((v) => v.toFixed(4)).join(',');
 };
+const limit = (sub?: Sub) => (sub ? 180 : 0);
 const roles = (b: string) => ['""', '"forward"', '"main"'].map((role) => `way(r.r:${role})(${b});`).join('');
 
 /** Radrouten ohne Knotenpunkt-Netze (auch für die Kachel-Übersicht der Sammel-Aktion) */
 export const BIKE_RELS = `rel["route"="bicycle"]["network"~"^(icn|ncn|rcn)$"]["network:type"!="node_network"]`;
 
 /** Abfrage einer Zelle: Radrouten (ohne Knotenpunkt-Netze) mit ihren Wegen in der Zelle, danach Orte; Zählung = Antwort vollständig */
-export function bikeQuery(k: string): string {
-  const b = boxOf(k);
+export function bikeQuery(k: string, sub?: Sub): string {
+  const b = boxOf(k, 0, sub);
   return (
-    `[out:json][timeout:50];${BIKE_RELS}(${b})->.rs;.rs out count;` +
-    `foreach.rs->.r(.r out tags;(${roles(b)});out geom;);node["place"~"^(city|town|village)$"](${boxOf(k, PAD)});out tags;`
+    `[out:json][timeout:${limit(sub) || 50}];${BIKE_RELS}(${b})->.rs;.rs out count;` +
+    `foreach.rs->.r(.r out tags;(${roles(b)});out geom;);node["place"~"^(city|town|village)$"](${boxOf(k, PAD, sub)});out tags;`
   );
 }
 
 /** Abfrage einer Zelle des Knotenpunkt-Netzes (Rad bzw. Wandern): Zählung (leere Zelle ≠ kaputte Antwort), je Verbindung ihre Wege, dann Knoten mit Nummer */
-export function knotQuery(k: string, foot = false): string {
-  const b = boxOf(k);
+export function knotQuery(k: string, foot = false, sub?: Sub): string {
+  const b = boxOf(k, 0, sub);
   return (
-    `[out:json][timeout:60];rel["route"="${foot ? 'hiking' : 'bicycle'}"]["network:type"="node_network"](${b})->.rs;.rs out count;` +
-    `foreach.rs->.r(.r out ids;(${roles(b)});out geom;);node["${foot ? 'rwn_ref' : 'rcn_ref'}"](${boxOf(k, PAD)});out;`
+    `[out:json][timeout:${limit(sub) || 60}];rel["route"="${foot ? 'hiking' : 'bicycle'}"]["network:type"="node_network"](${b})->.rs;.rs out count;` +
+    `foreach.rs->.r(.r out ids;(${roles(b)});out geom;);node["${foot ? 'rwn_ref' : 'rcn_ref'}"](${boxOf(k, PAD, sub)});out;`
   );
 }
 
