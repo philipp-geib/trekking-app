@@ -6,6 +6,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    # Knotenpunkte-Sammeln gehört nicht zur App – Änderungen daran bauen keine neue App
+    paths-ignore:
+      - 'app/scripts/knoten/**'
+      - 'app/src/lib/bikeQueries.ts'
+      - 'app/src/lib/bikeRoutes.ts'
+      - '.github/workflows/knoten.yml'
 permissions:
   contents: write
 concurrency:
