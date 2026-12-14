@@ -11,13 +11,14 @@
 // selfUpdate: Android-App spielt neue Versionen selbst ein ({type:'selfUpdate'} = jetzt, mit einmaliger Freigabe).
 // groupLive: App schickt die Position der Gruppentour bei gesperrtem Bildschirm selbst ({type:'groupLive', url, anon, key, group}, src/groupLive.ts).
 // baro (buildNumber 14 / versionCode 12): Standorte einer Tour tragen coords.pressure (hPa, src/baro.ts) → Höhenmeter wie Strava.
+// inbox (version 6, versionCode 15 / buildNumber 18): {type:'note', id, title, body, url} = Mitteilung, {type:'badge', n} = Zahl am App-Symbol (modules/inbox-note).
 // insets: Ränder in CSS-Pixeln (Android zeichnet randlos, die WebView meldet sie aber nicht über env(safe-area-inset-*)).
 // settings (versionCode 13 / buildNumber 17): {type:'settings'} öffnet die Einstellungen der App (Standort gesperrt → ein Tipp statt Wegbeschreibung).
 // Android spritzt dies erst bei onPageStarted ein (evaluateJavascript) – nach einem Neuladen zu spät oder gar nicht (Nutzer 13.12.: Seite hielt sich
 // für Chrome, Aufzeichnung brach ab). Deshalb legt app/public/index.html dieselbe Brücke selbst an, wenn sie fehlt (rescue: true); Änderungen am
 // Standort-Teil hier auch dort nachziehen (app/src/lib/__tests__/shellRescue.test.ts vergleicht beide).
 export const bridge = (platform: string, insets: { top: number; bottom: number }, build = 0, selfUpdate = false) => `(function () {
-  var info = { version: 5, settings: true, baro: true, ensure: true, groupLive: true, speech: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
+  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
   if (window.TREKKING_SHELL) {
     // Seite hat die Brücke schon selbst angelegt (app/public/index.html) → nur die Angaben dieser App nachtragen
     if (window.TREKKING_SHELL.rescue) { for (var k in info) window.TREKKING_SHELL[k] = info[k]; try { localStorage.setItem('trekking:shell', JSON.stringify(info)); } catch (e) {} }

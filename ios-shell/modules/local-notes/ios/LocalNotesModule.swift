@@ -13,7 +13,7 @@ public class LocalNotesModule: Module {
       center.getPendingNotificationRequests { pending in
         center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
         if items.isEmpty { return promise.resolve(true) }
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
           guard granted else { return promise.resolve(false) }
           for item in items {
             guard let id = item["id"] as? String, let at = item["at"] as? Double else { continue }

@@ -22,6 +22,7 @@ import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg }
 import { clearGroupLive, setGroupLive } from './src/groupLive';
 import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { savePhoto } from './src/photos';
+import { inboxBadge, inboxNote } from './src/inbox';
 import { shareFile, shareText } from './src/files';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
 import { currentPosition, ensureLocation, gpsOn, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, type Loc } from './src/location';
@@ -427,6 +428,13 @@ function Shell() {
           break;
         case 'bar':
           setBar(barFor(typeof m.color === 'string' ? m.color : null));
+          break;
+        case 'note':
+          // neue Mitteilung (Nachricht, Einladung, Anfrage …) – die WebView kennt keine Notification
+          void inboxNote(m);
+          break;
+        case 'badge':
+          inboxBadge(m.n);
           break;
         case 'settings':
           // Einstellungen dieser App (Standort gesperrt → Berechtigungen), Seite bietet es nur an, wenn die App es kann
