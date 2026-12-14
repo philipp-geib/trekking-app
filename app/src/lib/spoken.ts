@@ -80,6 +80,14 @@ export const sayClimbTop = (rest: number): Spoken =>
 export const sayOff = (title: Spoken, dist: number): Spoken =>
   both((en) => (en ? `${title.en}. ${spokenDist(dist, en)} off the tour.` : `${title.de}. ${spokenDist(dist, en, false)} neben der Tour.`));
 
+/** Abseits ohne Netz (Nutzer 14.12.): Abstand + warum nicht umgeplant wird */
+export const sayNoWay = (dist: number): Spoken =>
+  both((en) =>
+    en
+      ? `${spokenDist(dist, en)} off the tour. No connection to reroute. Check the map or turn back.`
+      : `${spokenDist(dist, en, false)} neben der Tour. Kein Netz zum Umplanen. Schau auf die Karte oder dreh um.`,
+  );
+
 /** Pace gesprochen: „5 Minuten 12“ / „5 minutes 12“ */
 function spokenPace(msPerKm: number, en: boolean): string {
   let m = Math.floor(msPerKm / 60000), sec = Math.round((msPerKm % 60000) / 1000);
@@ -101,7 +109,6 @@ export const sayKm = (km: number, lastMs: number, avgMs: number): Spoken =>
 export const SAY = {
   back: { de: 'Zurück auf der Tour.', en: 'Back on the tour.' },
   rejoin: { de: 'Weg zurück zur Tour berechnet.', en: 'Found a way back to the tour.' },
-  noWay: { de: 'Kein Netz für einen neuen Weg. Schau auf die Karte oder dreh um.', en: 'No connection for a new route. Check the map or turn back.' },
   rejoinGoal: { de: 'Neuer Weg zum Ziel berechnet.', en: 'Found a new way to the destination.' },
   rejoinStart: { de: 'Weg zum Start der Tour berechnet.', en: 'Found a way to the start of the tour.' },
   voiceOn: { de: 'Sprachansagen an.', en: 'Voice guidance on.' },
