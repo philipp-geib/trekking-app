@@ -25,6 +25,8 @@ export type BikeSection = {
   net?: string;
   /** weitere Routen auf diesem Stück (≥ 30 %), z. B. EuroVelo auf der Vennbahn */
   also?: BikeRef[];
+  /** Schlüssel (`routeKey`) aller Routen mit merklichem Anteil (≥ 15 %) – für den ganzen Verlauf einer Route (`courseOf`) */
+  on?: string[];
   /** Knotenpunkt-Netz: `from`/`to` sind die Nummern der Knoten */
   knot?: boolean;
   /** Wander-Knotenpunkt-Netz (statt Rad) */
@@ -528,6 +530,7 @@ export function bikeSections(cells: BikeCell[], foot = false): BikeSection[] {
       if (!main) continue;
       const r = rels.get(main[0])!;
       const also = order.filter(([id, m]) => id !== r.id && m >= 0.3 * length && rels.get(id)!.name !== r.name).map(([id]) => rels.get(id)!);
+      const on = [...new Set(order.filter(([, m]) => m >= 0.15 * length).map(([id]) => routeKey(rels.get(id)!)))];
       const fromName = a.name || placeNear(s.c[0], pl);
       const toName = b.name || placeNear(s.c[s.c.length - 1], pl);
       out.push({
@@ -538,6 +541,7 @@ export function bikeSections(cells: BikeCell[], foot = false): BikeSection[] {
         ref: r.ref,
         net: r.net,
         ...(also.length ? { also } : {}),
+        ...(on.length > 1 ? { on } : {}),
         from: fromName,
         to: toName !== fromName ? toName : undefined,
         coords: s.c,
@@ -656,6 +660,29 @@ export function flipSection(s: BikeSection): BikeSection {
   });
   for (let k = ends.length - 1; k >= 0; k--) ways.push({ ...ends[k].w, end: n - ends[k].a });
   return { ...s, coords: [...s.coords].reverse(), ways, from: s.to, to: s.from };
+}
+
+/** Route über Ländergrenzen hinweg gleich: EuroVelo/nationale Routen per Nummer (OSM teilt sie je Land: „EuroVelo 3 – part Germany“ / „part Belgium 1“), sonst per Name */
+export function routeKey(r: { name: string; ref?: string; net?: string }): string {
+  return r.ref && /^(icn|ncn|iwn|nwn)$/.test(r.net ?? '') ? `${r.net}:${r.ref.replace(/\s+/g, '').toUpperCase()}` : r.name;
+}
+
+/** kurzer Name für die Auswahl („EuroVelo 3 – Pilgrim's Route – part Germany …“ → „EuroVelo 3“) */
+export function routeLabel(r: { name: string; ref?: string; net?: string }): string {
+  const ev = r.net === 'icn' ? /^EV\s*(\d+)$/i.exec(r.ref ?? '') ?? /^EuroVelo\s*(\d+)/i.exec(r.name) : null;
+  return ev ? `EuroVelo ${ev[1]}` : r.name;
+}
+
+/** Routen auf einem Abschnitt zum Auswählen (Haupt-Route + `also`), je Route einmal */
+export function routesOn(s: Pick<BikeSection, 'rel' | 'name' | 'ref' | 'net' | 'also' | 'knot'>): BikeRef[] {
+  if (s.knot) return [];
+  const seen = new Set<string>();
+  return [{ id: s.rel, name: s.name, ref: s.ref, net: s.net ?? '' }, ...(s.also ?? [])].filter((r) => !seen.has(routeKey(r)) && !!seen.add(routeKey(r)));
+}
+
+/** ganzer (geladener) Verlauf der Route `key` (`routeKey`): alle übrigen Abschnitte, auf denen sie läuft (Nutzer 15.12.: „ganzen Weg eingezeichnet“) */
+export function courseOf<T extends Pick<BikeSection, 'id' | 'name' | 'ref' | 'net' | 'also' | 'on' | 'knot' | 'foot'>>(secs: T[], s: Pick<BikeSection, 'id' | 'foot'>, key: string): T[] {
+  return secs.filter((x) => x.id !== s.id && !x.knot && !!x.foot === !!s.foot && (routeKey(x) === key || !!x.on?.includes(key) || !!x.also?.some((r) => routeKey(r) === key)));
 }
 
 /** Name eines Wegpunkts an einem Ende („Vennbahn · Roetgen“) */

@@ -57,3 +57,18 @@ export const tileOf = (k: string) => {
  * Zelle einer gesammelten Kachel ohne Eintrag = dort kein Netz */
 export type KnotPart = { tiles: Record<string, number>; cells: Record<string, number> };
 export type KnotIndex = { v: 1; at: string; bike: KnotPart; foot: KnotPart; route?: KnotPart; hike?: KnotPart };
+
+/** Gibt es um (lat, lng) Knoten dieses Netzes? Prüft die Zelle und ihre Nachbarn (≈ ±25 km, Grenzgebiet zählt mit).
+ * true = Daten da · false = alles gesammelt, nirgends ein Netz · undefined = (teils) nicht gesammelt, unbekannt */
+export function knotsNear(part: KnotPart | undefined, lat: number, lng: number): boolean | undefined {
+  if (!part) return undefined;
+  const i0 = Math.floor(lat / SIZE), j0 = Math.floor(lng / SIZE);
+  let unknown = false;
+  for (let i = i0 - 1; i <= i0 + 1; i++)
+    for (let j = j0 - 1; j <= j0 + 1; j++) {
+      const k = `${i},${j}`;
+      if (part.cells[k]) return true;
+      if (!part.tiles[tileOf(k)]) unknown = true;
+    }
+  return unknown ? undefined : false;
+}

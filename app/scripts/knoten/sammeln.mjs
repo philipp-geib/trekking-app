@@ -18,7 +18,7 @@ if (!KEY) {
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const AGE = Number(process.env.KNOTEN_ALTER ?? 30) * 864e5;
 const END = Date.now() + Number(process.env.KNOTEN_MINUTEN ?? 320) * 60e3;
-const KINDS = process.env.KNOTEN_NETZ ? [process.env.KNOTEN_NETZ] : ['foot', 'bike', 'hike', 'route'];
+const KINDS = process.env.KNOTEN_NETZ ? [process.env.KNOTEN_NETZ] : ['route', 'bike', 'foot', 'hike']; // Radwege zuerst (Nutzer 15.12.: „überall sehen“; leichter als Knoten)
 // je Netz: Übersicht (welche Zellen), Abfrage und Auswertung einer Zelle (null = Antwort unvollständig)
 const NETS = {
   bike: { rels: `rel["route"="bicycle"]["network:type"="node_network"]`, age: AGE, query: (k, sub) => knotQuery(k, false, sub), parse: (j) => parseKnotOverpass(j, 'rcn_ref'), has: (c) => c.ways.length || c.knots.length },
