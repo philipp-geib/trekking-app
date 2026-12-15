@@ -1,0 +1,58 @@
+# Vorrat aus OSM-Länderdateien (Nutzer 15.12.: Overpass lieferte nur 502/504, Sammeln dauerte ewig): je Land die Datei von Geofabrik laden,
+# mit osmium Rad-/Wanderrouten, Knotenpunkte und Orte herausfiltern, mit app/scripts/knoten/osm.mjs in Zellen zerlegen (gleiches Format
+# wie sammeln.mjs/App) und in Supabase Storage (Bucket `knoten`) legen. Kein Overpass, ganze Länder in einem Lauf.
+# Wöchentlich (Montag), damit die Kacheln frisch bleiben; „Knotenpunkte sammeln“ kümmert sich dann nur noch um die Ränder.
+# Braucht das Geheimnis SUPABASE_SERVICE_KEY.
+name: Vorrat aus OSM-Dateien
+on:
+  workflow_dispatch:
+    inputs:
+      laender:
+        description: 'Geofabrik-Pfade, durch Leerzeichen getrennt'
+        default: 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland'
+  schedule:
+    - cron: '41 1 * * 1'
+concurrency: knotenpunkte
+permissions:
+  contents: read
+jobs:
+  vorrat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      LAENDER: ${{ inputs.laender || 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            app/src/lib
+            app/scripts/knoten
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: osmium
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Länder laden und zerlegen
+        run: |
+          set -euo pipefail
+          mkdir -p poly cells
+          for r in $LAENDER; do
+            n=$(basename "$r")
+            echo "::group::$n"
+            curl -sSfL -o in.pbf "https://download.geofabrik.de/$r-latest.osm.pbf"
+            curl -sSfL -o "poly/$n.poly" "https://download.geofabrik.de/$r.poly"
+            ls -la in.pbf
+            osmium tags-filter in.pbf r/route=bicycle,hiking,foot n/place=city,town,village n/rcn_ref n/rwn_ref -o f.pbf --overwrite
+            rm in.pbf
+            osmium add-locations-to-ways f.pbf -o l.pbf --overwrite
+            osmium cat l.pbf -f opl -o "$n.opl" --overwrite
+            rm f.pbf l.pbf
+            node --max-old-space-size=12000 --experimental-strip-types app/scripts/knoten/osm.mjs zerlegen "$n.opl" "cells/$n"
+            rm "$n.opl"
+            echo "::endgroup::"
+          done
+          du -sh cells/*
+      - name: Hochladen
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node --max-old-space-size=12000 --experimental-strip-types app/scripts/knoten/osm.mjs hochladen cells/* --poly poly/*.poly
