@@ -17,7 +17,8 @@ if (!KEY) {
   process.exit(1);
 }
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-const AGE = Number(process.env.KNOTEN_ALTER ?? 30) * 864e5;
+// 120 Tage: Länder-Kacheln frischt vorrat-osm.yml quartalsweise auf (Nutzer 15.12.) – hier nur Ränder
+const AGE = Number(process.env.KNOTEN_ALTER ?? 120) * 864e5;
 const END = Date.now() + Number(process.env.KNOTEN_MINUTEN ?? 320) * 60e3;
 const KINDS = process.env.KNOTEN_NETZ ? [process.env.KNOTEN_NETZ] : ['route', 'bike', 'foot', 'hike']; // Radwege zuerst (Nutzer 15.12.: „überall sehen“; leichter als Knoten)
 // je Netz: Übersicht (welche Zellen), Abfrage und Auswertung einer Zelle (null = Antwort unvollständig)

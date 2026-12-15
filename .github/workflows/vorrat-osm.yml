@@ -2,7 +2,7 @@
 # (openstreetmap.fr, sonst Geofabrik – Geofabrik gab GitHub nur ~0,6 MB/s), mit osmium Rad-/Wanderrouten, Knotenpunkte und Orte
 # herausfiltern, mit app/scripts/knoten/osm.mjs in Zellen zerlegen (gleiches Format wie sammeln.mjs/App) und in Supabase Storage
 # (Bucket `knoten`) legen. Kein Overpass. Jedes Land auf eigenem Rechner gleichzeitig, danach ein Job zum Hochladen.
-# Wöchentlich (Montag), damit die Kacheln frisch bleiben; „Knotenpunkte sammeln“ kümmert sich dann nur noch um die Ränder.
+# Einmal im Quartal (3.1., 3.4., 3.7., 3.10.; Nutzer 15.12.); „Knotenpunkte sammeln“ kümmert sich dann nur noch um die Ränder.
 # Braucht das Geheimnis SUPABASE_SERVICE_KEY.
 name: Vorrat aus OSM-Dateien
 on:
@@ -15,7 +15,7 @@ on:
         description: 'Nur vergleichen, nichts hochladen (1)'
         default: ''
   schedule:
-    - cron: '41 1 * * 1'
+    - cron: '41 1 3 1,4,7,10 *'
 concurrency: knotenpunkte
 permissions:
   contents: read
