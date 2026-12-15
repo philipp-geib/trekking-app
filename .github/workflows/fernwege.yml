@@ -1,6 +1,6 @@
-# Fernwege sammeln: Wander-/Radfernwege (Europa international/national, NL/BE/LU/DE und Ränder auch regional) mit Etappen und Verlauf von
+# Fernwege sammeln: Wander-/Radfernwege ganz Europas (international, national, regional) mit Etappen und Verlauf von
 # Overpass/OSM-API in Supabase Storage (Bucket `knoten`, Ordner `fernwege/`), damit die App sie direkt hat (Nutzer 15.12.: „immer ohne Fehler laden“).
-# Täglich, holt aber nur Fälliges (Kacheln/Wege nach 60 Tagen) – der erste Durchlauf verteilt sich auf mehrere Tage. Bricht nach 320 min sauber ab.
+# 3× täglich (öffentlich = kostenlos), holt nur Fälliges (Kacheln/Wege nach 60 Tagen) – der erste Durchlauf ganz Europa dauert Wochen. Bricht nach 320 min sauber ab.
 # Braucht das Geheimnis SUPABASE_SERVICE_KEY (wie „Knotenpunkte sammeln“).
 name: Fernwege sammeln
 on:
@@ -10,7 +10,7 @@ on:
         description: 'nur diese Wege (OSM-Relationen, mit Leerzeichen)'
         required: false
   schedule:
-    - cron: '43 1 * * *'
+    - cron: '43 1,9,17 * * *'
 concurrency: fernwege
 permissions:
   contents: read

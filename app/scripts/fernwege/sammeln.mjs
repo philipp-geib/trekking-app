@@ -1,5 +1,5 @@
 // Fernwege sammeln (Nutzer 15.12.: „Wege sollen in die Datenbank, damit sie immer ohne Fehler laden“).
-// Findet alle Wander-/Radfernwege der Netze iwn/nwn/icn/ncn in Europa und rwn/rcn in NL/BE/LU/DE und Rändern (Overpass, je Kachel),
+// Findet alle Wander-/Radfernwege der Netze iwn/nwn/icn/ncn und rwn/rcn in ganz Europa (Overpass, je Kachel),
 // holt Aufbau (Etappen/Abschnitte) und Verlauf und legt sie in Supabase Storage ab (Bucket `knoten`, öffentlich lesbar):
 //   fernwege/index.json   Liste zum Suchen + was gesammelt ist (lib/trailVorrat `VorratIndex`)
 //   fernwege/<id>.json    ein Weg: Aufbau + Wege je Etappe (lib/trailVorrat `VorratTrail`)
@@ -7,7 +7,7 @@
 //   SUPABASE_SERVICE_KEY=… node --experimental-strip-types scripts/fernwege/sammeln.mjs
 // Umgebung: FERNWEG_MINUTEN=320 (danach sauber aufhören – nächster Lauf macht weiter), FERNWEG_ALTER=60 (Tage), FERNWEG_IDS="123 456" (nur diese Wege),
 // FERNWEG_PROBE=1 (nichts hochladen, nur Größe zählen – für Schätzungen).
-// Läuft täglich im öffentlichen trekking-app (ios-shell/public/workflows/fernwege.yml), holt nur Fälliges.
+// Läuft 3× täglich im öffentlichen trekking-app (ios-shell/public/workflows/fernwege.yml), holt nur Fälliges – erster Durchlauf ganz Europa dauert Wochen.
 import { simplify } from '../../src/lib/bikeRoutes.ts';
 import { KNOT_BUCKET } from '../../src/lib/bikeQueries.ts';
 import { TRAIL_DIR, vorratLeaves } from '../../src/lib/trailVorrat.ts';
@@ -30,12 +30,16 @@ const ONLY = IDS.length ? IDS : undefined; // leeres Feld der Aktion = alles
 const SKIP = new Set(['alternative', 'excursion', 'approach', 'connection', 'link', 'backward', 'variant']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Kacheln: Europa in 5°, nur internationale/nationale Netze; Heimatgegend in 1° zusätzlich regionale. Aachen zuerst.
+// Kacheln (Nutzer 15.12.: „Rad- und Wanderwege von ganz Europa, gerade Alpenraum“): internationale/nationale Netze in 5°, regionale in 1° –
+// leere Meer-Kacheln kosten nur eine kurze Abfrage. Reihenfolge: Heimatgegend (NL/BE/LU/DE) und 5°-Kacheln nach Entfernung von Aachen, dann Alpen, dann der Rest.
 const TILES = [];
 for (let lat = 35; lat < 72; lat += 5) for (let lng = -25; lng < 45; lng += 5) TILES.push({ k: `e${lat},${lng}`, b: [lat, lng, lat + 5, lng + 5], nets: 'iwn|nwn|icn|ncn' });
-for (let lat = 47; lat <= 54; lat++) for (let lng = 2; lng <= 14; lng++) TILES.push({ k: `r${lat},${lng}`, b: [lat, lng, lat + 1, lng + 1], nets: 'rwn|rcn' });
+for (let lat = 35; lat <= 71; lat++) for (let lng = -25; lng <= 44; lng++) TILES.push({ k: `r${lat},${lng}`, b: [lat, lng, lat + 1, lng + 1], nets: 'rwn|rcn' });
 const far = (t) => Math.hypot((t.b[0] + t.b[2]) / 2 - 50.75, ((t.b[1] + t.b[3]) / 2 - 6.05) * 0.63);
-TILES.sort((x, y) => far(x) - far(y));
+const home = (t) => t.k[0] === 'e' || (t.b[0] >= 47 && t.b[0] <= 54 && t.b[1] >= 2 && t.b[1] <= 14);
+const alps = (t) => t.b[0] >= 43 && t.b[0] <= 48 && t.b[1] >= 5 && t.b[1] <= 16;
+const prio = (t) => (home(t) ? 0 : alps(t) ? 1 : 2);
+TILES.sort((x, y) => prio(x) - prio(y) || far(x) - far(y));
 
 async function overpass(ql, tries = 6) {
   let last = '';
