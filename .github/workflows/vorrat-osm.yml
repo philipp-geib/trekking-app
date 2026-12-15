@@ -10,7 +10,7 @@ on:
     inputs:
       laender:
         description: 'Geofabrik-Pfade, durch Leerzeichen getrennt'
-        default: 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland'
+        default: 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland europe/liechtenstein europe/france europe/italy europe/spain europe/czech-republic europe/poland europe/denmark'
       trocken:
         description: 'Nur vergleichen, nichts hochladen (1)'
         default: ''
@@ -27,7 +27,7 @@ jobs:
     steps:
       - id: m
         env:
-          LAENDER: ${{ inputs.laender || 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland' }}
+          LAENDER: ${{ inputs.laender || 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland europe/liechtenstein europe/france europe/italy europe/spain europe/czech-republic europe/poland europe/denmark' }}
         run: echo "m=$(jq -cn --arg s "$LAENDER" '$s | split(" ") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
   land:
     needs: liste

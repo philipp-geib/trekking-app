@@ -8,6 +8,7 @@
 // geschrieben/gelöscht; Randkacheln bleiben bei sammeln.mjs bzw. unserem Server (functions/radwege.js).
 import { createReadStream, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { gzipSync } from 'node:zlib';
 import { knotFile, KNOT_BUCKET, PAD, SIZE, tileOf } from '../../src/lib/bikeQueries.ts';
 import { parseBikeOverpass, parseKnotOverpass, simplify } from '../../src/lib/bikeRoutes.ts';
 import { merge } from './merge.mjs';
@@ -184,10 +185,11 @@ async function hochladen(dirs, polys) {
   if (!old?.v) console.log('Kein altes Verzeichnis – neu');
   const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
   for (const k of KINDS) idx[k] ??= { tiles: {}, cells: {} };
-  const put = async (path, body) => {
+  // Zellen gepackt (gzip, ~4× kleiner – mehr Länder im freien Supabase-Speicher), im Verzeichnis mit negativem Zeitstempel
+  const put = async (path, body, type = 'application/json') => {
     if (dry) return;
     for (let a = 0; a < 5; a++) {
-      const res = await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}/${path}`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'x-upsert': 'true', 'cache-control': '3600' }, body });
+      const res = await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}/${path}`, { method: 'POST', headers: { ...auth, 'Content-Type': type, 'x-upsert': 'true', 'cache-control': '3600' }, body });
       if (res.ok) return;
       console.log(`  hochladen ${path}: ${res.status} ${(await res.text()).slice(0, 120)}`);
       await new Promise((r) => setTimeout(r, 3000 * (a + 1)));
@@ -208,34 +210,36 @@ async function hochladen(dirs, polys) {
       const k = f.replace('.json', '').replace('_', ',');
       if (!tiles.has(tileOf(k))) continue;
       const parts = list.map((p) => JSON.parse(readFileSync(p, 'utf8')));
-      const body = JSON.stringify(parts.length > 1 ? merge(parts) : parts[0]);
+      const body = gzipSync(JSON.stringify(parts.length > 1 ? merge(parts) : parts[0]), { level: 9 });
       bytes += body.length;
       jobs.push([k, body]);
     }
     // 8 gleichzeitig
     for (let a = 0; a < jobs.length; a += 8) {
-      await Promise.all(jobs.slice(a, a + 8).map(([k, body]) => put(knotFile(kind, k), body).then(() => (got[k] = Date.now()))));
+      await Promise.all(jobs.slice(a, a + 8).map(([k, body]) => put(`${knotFile(kind, k)}.gz`, body, 'application/gzip').then(() => (got[k] = -Date.now()))));
       files += Math.min(8, jobs.length - a);
-      if (files % 400 < 8) console.log(`  ${kind}: ${files} Dateien, ${(bytes / 1e6).toFixed(0)} MB`);
+      if (files % 400 < 8) console.log(`  ${kind}: ${files} Dateien, ${(bytes / 1e6).toFixed(0)} MB gepackt`);
     }
     // gesammelte Kacheln: alte Zellen ohne Netz weg, neue eintragen
     const part = idx[kind];
     const gone = Object.keys(part.cells).filter((k) => tiles.has(tileOf(k)) && !got[k]);
+    // ungepackte Vorgänger (sammeln.mjs) der neuen Zellen und alle Dateien weggefallener Zellen löschen
+    const del = [...Object.keys(got).filter((k) => part.cells[k] > 0).map((k) => knotFile(kind, k)), ...gone.flatMap((k) => [knotFile(kind, k), `${knotFile(kind, k)}.gz`])];
     if (dry) {
       const had = Object.keys(part.cells).filter((k) => tiles.has(tileOf(k)));
       console.log(`${kind} (trocken): neu ${Object.keys(got).length} Zellen, bisher ${had.length} in diesen Kacheln, davon ohne neue Daten ${gone.length}: ${gone.slice(0, 20).join(' ')}`);
       continue;
     }
-    for (let a = 0; a < gone.length; a += 100)
-      await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}`, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: gone.slice(a, a + 100).map((k) => knotFile(kind, k)) }) });
+    for (let a = 0; a < del.length; a += 100)
+      await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}`, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: del.slice(a, a + 100) }) });
     for (const k of gone) delete part.cells[k];
     Object.assign(part.cells, got);
     const now = Date.now();
     for (const t of tiles) part.tiles[t] = now;
-    console.log(`${kind}: ${Object.keys(got).length} Zellen hochgeladen, ${gone.length} entfernt`);
+    console.log(`${kind}: ${Object.keys(got).length} Zellen hochgeladen, ${gone.length} entfernt, ${del.length} Dateien gelöscht`);
     await put('index.json', JSON.stringify({ ...idx, at: new Date().toISOString() }));
   }
-  console.log(`Fertig: ${files} Dateien, ${(bytes / 1e6).toFixed(0)} MB`);
+  console.log(`Fertig: ${files} Dateien, ${(bytes / 1e6).toFixed(0)} MB gepackt`);
 }
 
 if (mode === 'zerlegen') await zerlegen(args[0], args[1]);

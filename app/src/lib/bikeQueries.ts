@@ -55,6 +55,7 @@ export const tileOf = (k: string) => {
 };
 /** Verzeichnis des Vorrats: je Netz die vollständig gesammelten Kacheln und die Zellen mit Daten (Zeitstempel ms);
  * Zelle einer gesammelten Kachel ohne Eintrag = dort kein Netz */
+/** Zeitstempel einer Zelle negativ = Datei gepackt (`<netz>/<i>_<j>.json.gz`, osm.mjs) */
 export type KnotPart = { tiles: Record<string, number>; cells: Record<string, number> };
 export type KnotIndex = { v: 1; at: string; bike: KnotPart; foot: KnotPart; route?: KnotPart; hike?: KnotPart };
 
