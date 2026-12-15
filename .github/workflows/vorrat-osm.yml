@@ -56,8 +56,10 @@ jobs:
           n=$(basename "$R")
           mkdir -p out/poly out/cells
           date
-          curl -sSfL --retry 3 -o in.pbf "https://download.openstreetmap.fr/extracts/$R-latest.osm.pbf" || curl -sSfL --retry 3 -o in.pbf "https://download.geofabrik.de/$R-latest.osm.pbf"
-          curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.openstreetmap.fr/polygons/$R.poly" || curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.geofabrik.de/$R.poly"
+          # openstreetmap.fr schreibt Namen mit _ (czech_republic)
+          u=$(echo "$R" | tr '-' '_')
+          curl -sSfL --retry 3 -o in.pbf "https://download.openstreetmap.fr/extracts/$R-latest.osm.pbf" || curl -sSfL --retry 3 -o in.pbf "https://download.openstreetmap.fr/extracts/$u-latest.osm.pbf" || curl -sSfL --retry 3 -o in.pbf "https://download.geofabrik.de/$R-latest.osm.pbf"
+          curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.openstreetmap.fr/polygons/$R.poly" || curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.openstreetmap.fr/polygons/$u.poly" || curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.geofabrik.de/$R.poly"
           ls -la in.pbf; date
           osmium tags-filter in.pbf r/route=bicycle,hiking,foot n/place=city,town,village n/rcn_ref n/rwn_ref -o f.pbf --overwrite
           rm in.pbf
