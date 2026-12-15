@@ -1,0 +1,17 @@
+# Einmaliger Test der Fernweg-Quellen (15.12.), wird danach entfernt.
+name: Wege-Quellen testen
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: app/scripts/wegetest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node app/scripts/wegetest/test.mjs
