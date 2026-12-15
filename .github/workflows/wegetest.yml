@@ -1,0 +1,17 @@
+# Einmaliger Test (15.12.), wird danach entfernt.
+name: Alpen-Fernwege prüfen
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: app/scripts/wegetest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node app/scripts/wegetest/alpen.mjs
