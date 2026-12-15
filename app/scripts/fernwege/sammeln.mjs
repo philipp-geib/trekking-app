@@ -148,8 +148,8 @@ async function leafWays(id, rel, depth = 0) {
 // --- Verzeichnis ------------------------------------------------------------------------------
 const pub = `${URL}/storage/v1/object/public/${KNOT_BUCKET}/${TRAIL_DIR}`;
 const old = await fetch(`${pub}index.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-/** v1: tiles {kachel: Zeit}, trails [[id, name, ref, network, route, from, to, superroute 0|1, gesammelt (ms, 0 = offen), Teilwege]], parts {Abschnitt: Weg} */
-const idx = old?.v === 1 ? old : { v: 1, at: '', tiles: {}, trails: [], parts: {} };
+/** v2 (v1 hatte Knotenpunkt-Verbindungen): tiles {kachel: Zeit}, trails [[id, name, ref, network, route, from, to, superroute 0|1, gesammelt (ms, 0 = offen), Teilwege]], parts {Abschnitt: Weg} */
+const idx = old?.v === 2 ? old : { v: 2, at: '', tiles: {}, trails: [], parts: {} };
 const byId = new Map(idx.trails.map((t) => [t[0], t]));
 const saveIdx = async () => {
   idx.trails = [...byId.values()];
@@ -165,7 +165,7 @@ if (!ONLY)
     if (Date.now() - (idx.tiles[t.k] ?? 0) < AGE) continue;
     const bb = t.b.join(',');
     try {
-      const j = await overpass(`[out:json][timeout:180];(relation["route"~"^(hiking|foot|bicycle|mtb)$"]["network"~"^(${t.nets})$"](${bb});relation["type"="superroute"]["network"~"^(${t.nets})$"](${bb});)${TOP}`);
+      const j = await overpass(`[out:json][timeout:180];(relation["route"~"^(hiking|foot|bicycle|mtb)$"]["network"~"^(${t.nets})$"]["network:type"!="node_network"](${bb});relation["type"="superroute"]["network"~"^(${t.nets})$"](${bb});)${TOP}`);
       let neu = 0;
       for (const r of j.elements ?? []) {
         const g = r.tags ?? {};

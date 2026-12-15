@@ -5,7 +5,7 @@ export const TRAIL_DIR = 'fernwege/';
 
 /** Zeile im Verzeichnis: id, Name, Nummer, Netz, route, from, to, Superroute 0|1, gesammelt (ms, 0 = nur gefunden), Etappen mit Verlauf */
 export type VorratRow = [number, string, string, string, string, string, string, 0 | 1, number, number?];
-export type VorratIndex = { v: 1; at: string; tiles: Record<string, number>; trails: VorratRow[]; /** Abschnitt → Weg, in dessen Datei er steht */ parts: Record<string, number> };
+export type VorratIndex = { v: 2; at: string; tiles: Record<string, number>; trails: VorratRow[]; /** Abschnitt → Weg, in dessen Datei er steht */ parts: Record<string, number> };
 export type VorratChild = { id: number; tags: Record<string, string>; subs: number[] };
 /** Datei eines Wegs: Aufbau + Wege je Etappe ([lat, lng], vereinfacht) */
 export type VorratTrail = { v: 1; id: number; tags: Record<string, string>; children: VorratChild[]; ways: Record<string, [number, number][][]>; /** Tags je Etappe (Name, from/to) */ leafTags?: Record<string, Record<string, string>> };
