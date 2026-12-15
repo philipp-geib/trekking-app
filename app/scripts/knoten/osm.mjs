@@ -164,7 +164,9 @@ const inPoly = (p, rings) => rings.some((r) => !r.hole && inRing(p, r.p)) && !ri
 async function hochladen(dirs, polys) {
   const URL = 'https://tdvsadiodtpmwmywrfzn.supabase.co';
   const KEY = process.env.SUPABASE_SERVICE_KEY;
-  if (!KEY) throw new Error('SUPABASE_SERVICE_KEY fehlt');
+  // TROCKEN=1: nichts schreiben, nur mit dem Vorrat vergleichen
+  const dry = !!process.env.TROCKEN;
+  if (!KEY && !dry) throw new Error('SUPABASE_SERVICE_KEY fehlt');
   const auth = { Authorization: `Bearer ${KEY}`, apikey: KEY };
   const shapes = polys.map(readPoly);
   const box = shapes.flat().flatMap((r) => r.p);
@@ -183,6 +185,7 @@ async function hochladen(dirs, polys) {
   const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
   for (const k of KINDS) idx[k] ??= { tiles: {}, cells: {} };
   const put = async (path, body) => {
+    if (dry) return;
     for (let a = 0; a < 5; a++) {
       const res = await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}/${path}`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'x-upsert': 'true', 'cache-control': '3600' }, body });
       if (res.ok) return;
@@ -218,6 +221,11 @@ async function hochladen(dirs, polys) {
     // gesammelte Kacheln: alte Zellen ohne Netz weg, neue eintragen
     const part = idx[kind];
     const gone = Object.keys(part.cells).filter((k) => tiles.has(tileOf(k)) && !got[k]);
+    if (dry) {
+      const had = Object.keys(part.cells).filter((k) => tiles.has(tileOf(k)));
+      console.log(`${kind} (trocken): neu ${Object.keys(got).length} Zellen, bisher ${had.length} in diesen Kacheln, davon ohne neue Daten ${gone.length}: ${gone.slice(0, 20).join(' ')}`);
+      continue;
+    }
     for (let a = 0; a < gone.length; a += 100)
       await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}`, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: gone.slice(a, a + 100).map((k) => knotFile(kind, k)) }) });
     for (const k of gone) delete part.cells[k];

@@ -10,6 +10,9 @@ on:
       laender:
         description: 'Geofabrik-Pfade, durch Leerzeichen getrennt'
         default: 'europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland'
+      trocken:
+        description: 'Nur vergleichen, nichts hochladen (1)'
+        default: ''
   schedule:
     - cron: '41 1 * * 1'
 concurrency: knotenpunkte
@@ -44,9 +47,8 @@ jobs:
             ls -la in.pbf
             osmium tags-filter in.pbf r/route=bicycle,hiking,foot n/place=city,town,village n/rcn_ref n/rwn_ref -o f.pbf --overwrite
             rm in.pbf
-            osmium add-locations-to-ways f.pbf -o l.pbf --overwrite
-            osmium cat l.pbf -f opl -o "$n.opl" --overwrite
-            rm f.pbf l.pbf
+            osmium add-locations-to-ways f.pbf -f opl,locations_on_ways=true -o "$n.opl" --overwrite
+            rm f.pbf
             node --max-old-space-size=12000 --experimental-strip-types app/scripts/knoten/osm.mjs zerlegen "$n.opl" "cells/$n"
             rm "$n.opl"
             echo "::endgroup::"
@@ -55,4 +57,5 @@ jobs:
       - name: Hochladen
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          TROCKEN: ${{ inputs.trocken }}
         run: node --max-old-space-size=12000 --experimental-strip-types app/scripts/knoten/osm.mjs hochladen cells/* --poly poly/*.poly
