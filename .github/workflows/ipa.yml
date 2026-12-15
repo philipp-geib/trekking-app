@@ -7,6 +7,10 @@ on:
     # Knotenpunkte-Sammeln gehört nicht zur App – Änderungen daran bauen keine neue App
     paths-ignore:
       - 'app/scripts/knoten/**'
+      - 'app/scripts/fernwege/**'
+      - 'app/src/lib/trailVorrat.ts'
+      - '.github/workflows/fernwege.yml'
+      - 'ios-shell/scripts/sync-public.sh'
       - 'app/src/lib/bikeQueries.ts'
       - 'app/src/lib/bikeRoutes.ts'
       - '.github/workflows/knoten.yml'

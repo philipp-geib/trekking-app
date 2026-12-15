@@ -24,7 +24,8 @@ const API = 'https://api.openstreetmap.org/api/0.6';
 const UA = { 'User-Agent': 'TREKKING Fernwege (taeglich, nur Faelliges)' };
 const AGE = Number(process.env.FERNWEG_ALTER ?? 60) * 864e5;
 const END = Date.now() + Number(process.env.FERNWEG_MINUTEN ?? 320) * 60e3;
-const ONLY = process.env.FERNWEG_IDS?.split(/\s+/).filter(Boolean).map(Number);
+const IDS = (process.env.FERNWEG_IDS ?? '').split(/\s+/).filter(Boolean).map(Number);
+const ONLY = IDS.length ? IDS : undefined; // leeres Feld der Aktion = alles
 // wie longTrails `SKIP_ROLES` (dort mit Import, den Node ohne Bundler nicht auflöst)
 const SKIP = new Set(['alternative', 'excursion', 'approach', 'connection', 'link', 'backward', 'variant']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
