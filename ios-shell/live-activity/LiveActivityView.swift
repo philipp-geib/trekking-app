@@ -1,5 +1,5 @@
 // TREKKING: ersetzt die Datei aus expo-live-activity (plugins/withLiveActivityView.js).
-// Sperrbildschirm wie Komoot: Sportart + TREKKING, unsere Figur + laufende Zeit groß, darunter Strecke · Aufstieg · Abstieg.
+// Sperrbildschirm: TREKKING (+ „Pausiert“/„Auto-Pause“), unsere Figur + Bewegungszeit groß, darunter Tempo · Ø Tempo · Strecke (Nutzer 16.12.).
 // Die Figur ist ein Bild je Phase – iOS erlaubt hier keine Animation, die Hülle schaltet bei jeder Aktualisierung eine Phase weiter.
 // Mit geplanter Tour statt der großen Zeit der nächste Hinweis mit Pfeil (+ Figur rechts) + Fortschritt, darunter Zeit · Strecke · Noch.
 // Hintergrund = in der App gewählte Farbe (Feld `c`), Figur/Icon weiß – keine Apple-Symbole (Nutzer 28.11.: MTB sah aus wie Rennrad).
@@ -69,7 +69,7 @@ struct TrekInfo {
   }
 }
 
-/// Laufende Zeit seit dem Start; pausiert = stehen geblieben
+/// Laufende Zeit (Hülle schickt als Start „letzter Punkt − Bewegungszeit“ → zeigt Bewegungszeit); pausiert/Auto-Pause = stehen geblieben
 struct TrekTimer: View {
   let info: TrekInfo
 
@@ -209,15 +209,9 @@ struct LiveActivityView: View {
   var body: some View {
     let info = TrekInfo(contentState)
     VStack(alignment: .leading, spacing: 8) {
+      // Kopf (Nutzer 16.12.): nur TREKKING, ohne Sportart (die zeigt die Figur); pausiert/Auto-Pause rechts als Kapsel
       HStack(spacing: 8) {
-        if info.figure == nil {
-          TrekSportBadge(info: info, size: 15)
-        } else {
-          Text(info.label)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-        }
+        TrekBrand()
         Spacer(minLength: 8)
         if info.pausedAt != nil {
           Text(info.pausedText)
@@ -226,8 +220,6 @@ struct LiveActivityView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.white))
-        } else {
-          TrekBrand()
         }
       }
       if info.navigating {

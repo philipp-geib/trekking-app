@@ -1,5 +1,5 @@
 // iPhone: Live-Aktivität auf dem Sperrbildschirm (und in der Dynamic Island), solange eine Tour läuft – wie Komoot: Sportart,
-// laufende Zeit, Strecke · Aufstieg · Abstieg; mit Tourlinie nächste Abbiegung mit Pfeil, Fortschritt, Reststrecke. Antippen öffnet die Navigation.
+// Bewegungszeit, Tempo · Ø Tempo · Strecke (Auto-Pause wie Strava); mit Tourlinie nächste Abbiegung mit Pfeil, Fortschritt, Reststrecke. Antippen öffnet die Navigation.
 // Aussehen: live-activity/*.swift (ersetzt die Ansicht von expo-live-activity, plugins/withLiveActivityView.js).
 // Entsperren ersetzt sie nicht (Apple lässt keine App über den Sperrbildschirm), aber man sieht das Wichtigste sofort.
 // Android: dasselbe als Mitteilung der Aufzeichnung (modules/live-note, ab Android 16 „Live-Update“), Inhalt aus noteContent().
@@ -11,6 +11,7 @@ import { TASK } from './task';
 import { MOTION } from '../../app/src/lib/sportPose';
 import type { Sport } from '../../app/src/lib/sport';
 import type { Guide } from '../../app/src/lib/turns';
+import { autoPaused, PAUSE_GAP } from '../../app/src/lib/moving';
 
 const IOS = Platform.OS === 'ios';
 const ANDROID = Platform.OS === 'android';
@@ -49,7 +50,8 @@ export function imageFor(g: Pick<Guide, 'kind' | 'side'>) {
 // als JSON aus dem Untertitel. Mit Tour kommt der Hinweis (Titel + Pfeil + Fortschritt) dazu.
 /** color = in der App gewählte Farbe (Design) */
 type Frame = { sport: string; label: string; startedAt: number; pausedAt: number | null; en: boolean; color: string };
-type Stats = { distance: number; up: number; down: number };
+/** moving = Bewegungszeit bis zum letzten Punkt (ms), last = Zeit des letzten Punkts, speed = aktuelles Tempo (m/s) – fehlen bei Web-Ständen vor dem 16.12. */
+type Stats = { distance: number; up: number; down: number; moving?: number; last?: number; speed?: number | null };
 /** chip = ganz kurz für die Statusleiste (Android 16) */
 type Hint = { title: string; image: string; progress: number; left: number; chip: string };
 
@@ -74,8 +76,25 @@ export function trackDistance(m: number, en: boolean) {
 
 const labels = (en: boolean) =>
   en
-    ? { dist: 'Distance', up: 'Ascent', down: 'Descent', time: 'Time', left: 'To go', paused: 'Paused' }
-    : { dist: 'Strecke', up: 'Aufstieg', down: 'Abstieg', time: 'Zeit', left: 'Noch', paused: 'Pausiert' };
+    ? { dist: 'Distance', up: 'Ascent', down: 'Descent', time: 'Time', left: 'To go', paused: 'Paused', auto: 'Auto-pause', speed: 'Speed', avg: 'Avg speed' }
+    : { dist: 'Strecke', up: 'Aufstieg', down: 'Abstieg', time: 'Zeit', left: 'Noch', paused: 'Pausiert', auto: 'Auto-Pause', speed: 'Tempo', avg: 'Ø Tempo' };
+
+/** km/h mit einer Nachkommastelle */
+export const kmh = (ms: number | null | undefined, en: boolean) => {
+  if (ms == null || !isFinite(ms)) return '–';
+  const v = (Math.round(ms * 36) / 10).toFixed(1);
+  return `${en ? v : v.replace('.', ',')} km/h`;
+};
+
+/**
+ * Zeit wie in der App = Bewegungszeit (Nutzer 16.12., wie Strava): Start so gelegt, dass iOS ab dem letzten Punkt weiterzählt; seit `PAUSE_GAP`
+ * kein Punkt (man steht) = Auto-Pause, Zeit steht. Ohne Bewegungszeit (alte Web-App) wie früher die Zeit seit dem Start.
+ */
+export function timing(f: Frame, st: Stats, now: number): Frame & { auto: boolean } {
+  if (st.moving == null || st.last == null) return { ...f, auto: false };
+  const auto = !f.pausedAt && autoPaused(st.last, now);
+  return { ...f, startedAt: st.last - st.moving, pausedAt: f.pausedAt || auto ? st.last : null, auto };
+}
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -83,17 +102,19 @@ const clock = (ms: number) => {
 };
 
 /** Android: Inhalt der Mitteilung (rein, für Tests) – Bilder aus modules/live-note (scripts/note-icons.py) */
-export function noteContent(f: Frame, st: Stats, h: Hint | null, frame = 0): LiveNote {
+export function noteContent(f0: Frame, st: Stats, h: Hint | null, frame = 0, now = Date.now()): LiveNote {
+  const f = timing(f0, st, now);
   const en = f.en, L = labels(en);
+  const pausedLabel = f.auto ? L.auto : L.paused;
   const dist = trackDistance(st.distance, en);
   const base = { task: TASK, startedAt: f.startedAt, pausedAt: f.pausedAt, color: f.color };
   const stopped = f.pausedAt ? `${clock(f.pausedAt - f.startedAt)} · ` : '';
   if (h)
-    return { ...base, title: h.title, text: `${stopped}${dist} · ${en ? `${shortDistance(h.left, en)} to go` : `noch ${shortDistance(h.left, en)}`}`, sub: f.pausedAt ? `${f.label} · ${L.paused}` : f.label, image: `arr_${h.image.replace(/-/g, '_')}`, progress: h.progress, chip: h.chip };
+    return { ...base, title: h.title, text: `${stopped}${dist} · ${en ? `${shortDistance(h.left, en)} to go` : `noch ${shortDistance(h.left, en)}`}`, sub: f.pausedAt ? `${f.label} · ${pausedLabel}` : f.label, image: `arr_${h.image.replace(/-/g, '_')}`, progress: h.progress, chip: h.chip };
   return {
     ...base,
-    title: f.pausedAt ? `${f.label} · ${L.paused}` : f.label,
-    text: `${stopped}${dist} · ↑ ${meters(st.up, en)} · ↓ ${meters(st.down, en)}`,
+    title: f.pausedAt ? `${f.label} · ${pausedLabel}` : f.label,
+    text: st.moving == null ? `${stopped}${dist} · ↑ ${meters(st.up, en)} · ↓ ${meters(st.down, en)}` : `${stopped}${values(f, st).map((v) => v[0]).join(' · ')}`,
     image: figureName(f.sport, f.pausedAt ? 0 : frame).replace(/-/g, '_'),
     progress: null,
     chip: dist,
@@ -101,22 +122,42 @@ export function noteContent(f: Frame, st: Stats, h: Hint | null, frame = 0): Liv
 }
 
 /** Inhalt der Aktivität (rein, für Tests) */
-export function activityState(f: Frame, st: Stats, h: Hint | null, frame = 0): LiveActivity.LiveActivityState {
+/** Werte ohne Tour (Nutzer 16.12.): aktuelles Tempo · Ø Tempo · Strecke; steht man, Tempo 0 */
+function values(f: Frame & { auto: boolean }, st: Stats): string[][] {
   const en = f.en, L = labels(en);
-  const v = h
-    ? [[trackDistance(st.distance, en), L.dist], [shortDistance(h.left, en), L.left]]
-    : [[trackDistance(st.distance, en), L.dist], [meters(st.up, en), L.up], [meters(st.down, en), L.down]];
-  const subtitle = JSON.stringify({ s: f.sport, l: f.label, t: f.startedAt, z: f.pausedAt, v, ...(h ? { tl: L.time } : {}), pz: L.paused, fg: figureName(f.sport, f.pausedAt ? 0 : frame), ic: `ico-${motionOf(f.sport)}`, c: f.color });
+  if (st.moving == null) return [[trackDistance(st.distance, en), L.dist], [meters(st.up, en), L.up], [meters(st.down, en), L.down]];
+  const avg = st.moving > 0 ? st.distance / (st.moving / 1000) : null;
+  return [[kmh(f.pausedAt ? 0 : st.speed, en), L.speed], [kmh(avg, en), L.avg], [trackDistance(st.distance, en), L.dist]];
+}
+
+export function activityState(f0: Frame, st: Stats, h: Hint | null, frame = 0, now = Date.now()): LiveActivity.LiveActivityState {
+  const f = timing(f0, st, now);
+  const en = f.en, L = labels(en);
+  const v = h ? [[trackDistance(st.distance, en), L.dist], [shortDistance(h.left, en), L.left]] : values(f, st);
+  const subtitle = JSON.stringify({ s: f.sport, l: f.label, t: f.startedAt, z: f.pausedAt, v, ...(h ? { tl: L.time } : {}), pz: f.auto ? L.auto : L.paused, fg: figureName(f.sport, f.pausedAt ? 0 : frame), ic: `ico-${motionOf(f.sport)}`, c: f.color });
   if (!h) return { title: f.label, subtitle };
   return { title: h.title, subtitle, progressBar: { progress: h.progress }, imageName: h.image, dynamicIslandImageName: h.image };
 }
 
+/** Höchstens alle 3 s aktualisieren (Tempo ändert sich mit jedem Punkt; Akku, iOS drosselt sonst selbst) */
+const MIN_GAP = 3000;
+let lastAt = 0;
+let later: ReturnType<typeof setTimeout> | undefined;
+/** weckt nach `PAUSE_GAP` ohne neuen Punkt, damit „Auto-Pause“ erscheint und die Zeit steht */
+let pauseCheck: ReturnType<typeof setTimeout> | undefined;
+
 function render() {
   if (!frame || !(IOS || ANDROID)) return;
+  const wait = lastAt + MIN_GAP - Date.now();
+  if (wait > 0) {
+    later ??= setTimeout(() => { later = undefined; render(); }, wait);
+    return;
+  }
   // Figur nicht im Vergleich: sie wechselt nur mit, wenn sich sonst etwas ändert (keine zusätzlichen Aktualisierungen)
   const key = JSON.stringify(ANDROID ? noteContent(frame, stats, hint) : activityState(frame, stats, hint));
   if (key === last) return;
   last = key;
+  lastAt = Date.now();
   figFrame = (figFrame + 1) % FIG_FRAMES;
   if (ANDROID) {
     // Dienst-Mitteilung noch nicht da (Start dauert) bzw. Mitteilungen aus → beim nächsten Mal wieder versuchen
@@ -145,7 +186,9 @@ export function activityTour(f: Frame, withRoute: boolean) {
 
 /** Strecke, Auf-/Abstieg (Web-App bzw. im Hintergrund weitergezählt, src/km.ts) */
 export function activityStats(st: Stats) {
-  stats = { distance: st.distance, up: st.up, down: st.down };
+  stats = { distance: st.distance, up: st.up, down: st.down, moving: st.moving, last: st.last, speed: st.speed };
+  if (pauseCheck) clearTimeout(pauseCheck);
+  if (st.last != null) pauseCheck = setTimeout(render, Math.max(0, st.last + PAUSE_GAP - Date.now()) + 500);
   render();
 }
 
@@ -179,6 +222,10 @@ export function activityStop() {
   frame = null;
   hint = null;
   stats = { distance: 0, up: 0, down: 0 };
+  if (pauseCheck) clearTimeout(pauseCheck);
+  if (later) clearTimeout(later);
+  later = undefined;
+  lastAt = 0;
   if (ANDROID) last = ''; // Mitteilung verschwindet mit dem Dienst
   if (!IOS) return;
   const was = id;

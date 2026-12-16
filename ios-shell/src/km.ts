@@ -10,7 +10,7 @@ import { sayInBackground } from './guide';
 import type { Loc } from './location';
 
 type Last = { lat: number; lng: number; time: number };
-type Stats = { distance: number; up: number; down: number; eleRef: number | null };
+type Stats = { distance: number; up: number; down: number; eleRef: number | null; speed?: number | null };
 /** `stats` fehlt bei Web-Ständen vor dem 28.11. */
 export type KmMsg = { on: boolean; en: boolean; sport: Sport; state: KmState; kf: Kf | null; last: Last; stats?: Stats };
 
@@ -28,7 +28,7 @@ export function setKm(m: KmMsg) {
   if (!m?.state || !m.last) return;
   if (km && km.last.time > m.last.time) return;
   km = { ...m, kf: m.kf ?? undefined, stats: m.stats ? { ...m.stats } : null };
-  if (km.stats) activityStats(km.stats);
+  if (km.stats) activityStats({ ...km.stats, moving: km.state.sum + km.state.ms, last: km.last.time, speed: km.stats.speed });
 }
 
 /** Tour zu Ende */
@@ -40,12 +40,14 @@ export function clearKm() {
 export function kmBackground(l: Loc) {
   const k = km;
   if (!k || paused || l.timestamp <= k.last.time) return;
-  const fix = { lat: l.coords.latitude, lng: l.coords.longitude, time: l.timestamp, accuracy: l.coords.accuracy, speed: speedForFilter(l.coords.speed, null) };
+  const fix = { lat: l.coords.latitude, lng: l.coords.longitude, time: l.timestamp, accuracy: l.coords.accuracy, speed: speedForFilter(l.coords.speed, null), heading: l.coords.heading };
   const st = trackStep(k.kf, k.last, fix, k.sport);
   if (!st) return;
   k.kf = st.kf;
   if (!st.at) return;
   const point = { lat: st.at.lat, lng: st.at.lng, time: l.timestamp };
+  const dt = (l.timestamp - k.last.time) / 1000;
+  const speed = l.coords.speed != null && l.coords.speed >= 0 ? l.coords.speed : dt > 0 ? st.moved / dt : null;
   const r = kmStep(k.state, k.last, point, st.moved, k.sport);
   k.state = r.s;
   k.last = point;
@@ -59,7 +61,8 @@ export function kmBackground(l: Loc) {
       if (diff >= ELE_THRESHOLD) { s.up += diff; s.eleRef = ele; }
       else if (diff <= -ELE_THRESHOLD) { s.down -= diff; s.eleRef = ele; }
     }
-    activityStats(s);
+    s.speed = speed;
+    activityStats({ ...s, moving: r.s.sum + r.s.ms, last: point.time });
   }
   if (r.say && k.on) sayInBackground(k.en ? r.say.en : r.say.de, k.en);
 }

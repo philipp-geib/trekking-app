@@ -7,6 +7,11 @@ import { distance } from './geo';
  * kürzer (Ampel, kurz stehen) zählt als Bewegung. Vorher: ab 5 s unter ⅓ des eigenen Tempos (Nutzer 21.11./27.11.).
  */
 export const PAUSE_GAP = 15_000;
+/**
+ * Auto-Pause live (Nutzer 16.12., wie Strava „Auto-pausiert“): Punkte kommen erst ab 3 m Bewegung – seit `PAUSE_GAP` kein neuer Punkt =
+ * man steht, die Bewegungszeit steht bereits (`liveMoving`). Anzeige erklärt das nur; Weiterlaufen hebt es mit dem nächsten Punkt auf.
+ */
+export const autoPaused = (last: number | null | undefined, now: number) => last != null && now - last > PAUSE_GAP;
 /** Langsamstes Tempo, das noch als Bewegung zählt (m/s, ≈ 0,9 km/h). */
 export const MIN_SPEED = 0.25;
 /** Tempo über einem GPS-Sprung zählt nicht als Bezug (m/s). */
