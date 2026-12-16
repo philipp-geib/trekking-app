@@ -195,10 +195,11 @@ export function activityStats(st: Stats) {
 const progressOf = (along: number, length: number) => (length > 0 ? Math.round((along / length) * 100) / 100 : 0);
 
 /** Unterwegs auf der Tour: `text` = Hinweis wie in der Ansage („rechts abbiegen“) */
-export function activityGuide(g: Guide, text: string, along: number, length: number, near: number, en: boolean) {
+/** `arrived`: Ankunft steht fest (lib/arriveGate) – nur dann „Ziel erreicht“, nie allein nach dem Rest */
+export function activityGuide(g: Guide, text: string, along: number, length: number, near: number, en: boolean, arrived: boolean) {
   const now = g.dist <= near;
   let title: string;
-  if (g.kind === 'finish') title = now ? (en ? 'Destination reached' : 'Ziel erreicht') : en ? `Destination in ${shortDistance(g.dist, en)}` : `Ziel in ${shortDistance(g.dist, en)}`;
+  if (g.kind === 'finish') title = arrived ? (en ? 'Destination reached' : 'Ziel erreicht') : en ? `Destination in ${shortDistance(Math.max(g.dist, 10), en)}` : `Ziel in ${shortDistance(Math.max(g.dist, 10), en)}`;
   else if (g.kind === 'straight') title = en ? 'Follow the tour' : 'Der Tour folgen';
   else title = now ? `${en ? 'Now' : 'Jetzt'} ${text}` : `In ${shortDistance(g.dist, en)} ${text}`;
   const chip = g.kind === 'finish' || g.kind === 'straight' ? shortDistance(Math.max(0, length - along), en) : shortDistance(g.dist, en);

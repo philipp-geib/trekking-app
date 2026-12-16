@@ -5,6 +5,8 @@ import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { matchRoute, type LatLng } from '../../app/src/lib/geo';
 import { findBends, nextGuide, sampleRoute, type Bend, type Guide, type Samples } from '../../app/src/lib/turns';
+import { arriveStep, newGate, type ArriveGate } from '../../app/src/lib/arriveGate';
+import { isFoot, type Sport } from '../../app/src/lib/sport';
 import { activityGuide, activityOff, activityStop, activityTour } from './activity';
 import type { Loc } from './location';
 
@@ -26,7 +28,7 @@ export type NavMsg = {
   route?: { id: string; points: [number, number][]; cumulative: number[]; length: number } | null;
 };
 
-type Nav = { id: string; points: LatLng[]; cumulative: number[]; length: number; samples: Samples; bends: Bend[]; voice: boolean; en: boolean; fast: boolean };
+type Nav = { id: string; points: LatLng[]; cumulative: number[]; length: number; samples: Samples; bends: Bend[]; voice: boolean; en: boolean; fast: boolean; radius: number; gate: ArriveGate };
 
 let voiceId: string | undefined;
 
@@ -61,11 +63,16 @@ export function setNav(m: NavMsg) {
   }
   const points = m.route.points.map(([lat, lng]) => ({ lat, lng }));
   const samples = sampleRoute(points, m.route.cumulative);
-  nav = { id: m.route.id, points, cumulative: m.route.cumulative, length: m.route.length, samples, bends: findBends(samples), voice: m.voice !== false, en: m.lang === 'en', fast: FAST.includes(m.sport ?? '') };
+  nav = {
+    id: m.route.id, points, cumulative: m.route.cumulative, length: m.route.length, samples, bends: findBends(samples), voice: m.voice !== false, en: m.lang === 'en', fast: FAST.includes(m.sport ?? ''),
+    // Ankunft wie in der App (lib/arriveGate): Radius 40 m zu Fuß, sonst 80 m
+    radius: isFoot((m.sport ?? 'wandern') as Sport) ? 40 : 80,
+    gate: newGate(m.route.id, m.startedAt ?? Date.now()),
+  };
   said.clear();
   off = false;
   lastAlong = undefined;
-  activityGuide(nextGuide(samples, nav.bends, [], 0, nav.length), '', 0, nav.length, 0, nav.en);
+  activityGuide(nextGuide(samples, nav.bends, [], 0, nav.length), '', 0, nav.length, 0, nav.en, false);
   audio();
 }
 
@@ -161,9 +168,12 @@ export function guideStep(l: Loc, background: boolean) {
   if (!n) return;
   const speak = background && n.voice;
   const pos = { lat: l.coords.latitude, lng: l.coords.longitude };
-  const m = matchRoute(pos, n.points, n.cumulative, lastAlong);
+  // ohne bisherige Stelle ab dem Start suchen (wie lib/navigation step): bei Runden liegt das Ende am Start – sonst stand die
+  // Live-Aktivität nach 1 s auf „Ziel erreicht“, 0 m (Nutzer 16.12.)
+  const m = matchRoute(pos, n.points, n.cumulative, lastAlong ?? 0);
   if (!m) return;
   lastAlong = m.along;
+  n.gate = arriveStep(n.gate, { ...pos, time: l.timestamp, accuracy: l.coords.accuracy }, n, m.along, m.distance, n.radius);
   const en = n.en;
   const once = (key: string, text: string) => {
     if (said.has(key)) return;
@@ -186,10 +196,10 @@ export function guideStep(l: Loc, background: boolean) {
 
   const g = nextGuide(n.samples, n.bends, [], m.along, n.length);
   const far = n.fast ? 300 : 120, near = n.fast ? 60 : 25;
-  activityGuide(g, phrase(g, en), m.along, n.length, near, en);
+  activityGuide(g, phrase(g, en), m.along, n.length, near, en, n.gate.arrived);
   const key = `${n.id}:${Math.round(g.along)}`;
   if (g.kind === 'finish') {
-    if (g.dist <= near) once(`${key}:ziel`, en ? 'You have reached your destination.' : 'Du hast dein Ziel erreicht.');
+    if (n.gate.arrived) once(`${key}:ziel`, en ? 'You have reached your destination.' : 'Du hast dein Ziel erreicht.');
     else if (g.dist <= far && g.dist > near * 2) once(`${key}:far`, en ? `In ${meters(g.dist, en)} you reach your destination.` : `In ${meters(g.dist, en)} erreichst du dein Ziel.`);
   } else if (g.kind !== 'straight') {
     const p = phrase(g, en);

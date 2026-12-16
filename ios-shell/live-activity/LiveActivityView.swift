@@ -133,7 +133,7 @@ private struct TrekBrand: View {
   }
 }
 
-/// Figur der Sportart wie in der Navigation (hell auf Teal, im Fensterchen)
+/// Figur der Sportart wie in der Navigation, frei auf der Farbe (Nutzer 16.12.: ohne Kasten)
 struct TrekFigure: View {
   let name: String
   let width: CGFloat
@@ -143,8 +143,6 @@ struct TrekFigure: View {
       .resizable()
       .scaledToFit()
       .frame(width: width, height: width * 46 / 56)
-      .background(Color.white.opacity(0.08))
-      .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
   }
 }
 
