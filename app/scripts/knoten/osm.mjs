@@ -16,6 +16,8 @@ import { merge, mergeLoipe } from './merge.mjs';
 
 const [mode, ...args] = process.argv.slice(2);
 const KINDS = ['route', 'hike', 'bike', 'foot', 'loipe'];
+// Übersicht je Kachel (1°) für weit herausgezoomte Karten (Nutzer 19.12.: „Radwege viel früher anzeigen“): nur Linien, stark vereinfacht
+const OVER = { oroute: 'route', ohike: 'hike' };
 const PLACE = new Set(['city', 'town', 'village']);
 const ROLES = new Set(['', 'forward', 'main']);
 
@@ -139,7 +141,39 @@ async function zerlegen(file, dir) {
     }
   }
   n += loipenZerlegen(ways, loipeRels, dir);
+  n += uebersicht(ways, rels, dir);
   console.log(`${dir}: ${n} Zellen`);
+}
+
+// Übersicht: je Netz (Radwege, Wanderwege) und Kachel (1°) alle Wege der Routen, auf ~60 m vereinfacht, 4 Nachkommastellen (~10 m) –
+// Format lib/bikeOverview `OverviewTile` { l: [[lng, lat, lng, lat, …]] }, Rang je Linie (0 = EuroVelo/international, 1 = national, 2 = regional)
+function uebersicht(ways, rels, dir) {
+  const RANK = { icn: 0, iwn: 0, ncn: 1, nwn: 1, rcn: 2, rwn: 2 };
+  let n = 0;
+  for (const [over, kind] of Object.entries(OVER)) {
+    const best = new Map(); // Weg → Rang
+    for (const r of rels) if (r.kind === kind) for (const id of r.ways) if (ways.has(id)) best.set(id, Math.min(best.get(id) ?? 9, RANK[r.tags.network] ?? 2));
+    const per = new Map(); // Kachel → [[Rang, flach]]
+    for (const [id, rank] of best) {
+      const w = ways.get(id);
+      const pts = [];
+      for (let a = 0; a < w.c.length; a += 2) pts.push([w.c[a], w.c[a + 1]]);
+      const flat = simplify(pts, 60).flatMap(([x, y]) => [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4]);
+      const [ww, s, e, nn] = w.b;
+      for (let i = Math.floor(s); i <= Math.floor(nn); i++)
+        for (let j = Math.floor(ww); j <= Math.floor(e); j++) {
+          const k = `${i},${j}`;
+          (per.get(k) ?? per.set(k, []).get(k)).push([rank, flat]);
+        }
+    }
+    mkdirSync(`${dir}/${over}`, { recursive: true });
+    for (const [k, list] of per) {
+      const [i, j] = k.split(',');
+      writeFileSync(`${dir}/${over}/${i}_${j}.json`, JSON.stringify({ r: list.map((x) => x[0]), l: list.map((x) => x[1]) }));
+      n++;
+    }
+  }
+  return n;
 }
 
 // Loipen je Zelle: lose Loipen-Wege, die die Zelle berühren, und jede Loipen-Relation mit einem Weg in der Zelle samt ALLER ihrer Wege
@@ -230,7 +264,7 @@ async function hochladen(dirs, polys) {
   const old = await fetch(`${URL}/storage/v1/object/public/${KNOT_BUCKET}/index.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (!old?.v) console.log('Kein altes Verzeichnis – neu');
   const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, loipe: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
-  for (const k of KINDS) idx[k] ??= { tiles: {}, cells: {} };
+  for (const k of [...KINDS, ...Object.keys(OVER)]) idx[k] ??= { tiles: {}, cells: {} };
   // Zellen gepackt (gzip, ~4× kleiner – mehr Länder im freien Supabase-Speicher), im Verzeichnis mit negativem Zeitstempel
   const put = async (path, body, type = 'application/json') => {
     if (dry) return;
@@ -243,7 +277,9 @@ async function hochladen(dirs, polys) {
     throw new Error(`hochladen gescheitert: ${path}`);
   };
   let bytes = 0, files = 0;
-  for (const kind of KINDS) {
+  for (const kind of [...KINDS, ...Object.keys(OVER)]) {
+    // Übersicht: Schlüssel = Kachel selbst (1°), sonst Zelle (0,25°)
+    const tileKey = kind in OVER ? (k) => k : tileOf;
     // Zellen aller Länder zusammenlegen (Grenzzellen kommen aus zwei Dateien)
     const by = new Map();
     for (const d of dirs) {
@@ -254,9 +290,10 @@ async function hochladen(dirs, polys) {
     const got = {};
     for (const [f, list] of by) {
       const k = f.replace('.json', '').replace('_', ',');
-      if (!tiles.has(tileOf(k))) continue;
+      if (!tiles.has(tileKey(k))) continue;
       const parts = list.map((p) => JSON.parse(readFileSync(p, 'utf8')));
-      const body = gzipSync(JSON.stringify(parts.length > 1 ? (kind === 'loipe' ? mergeLoipe(parts) : merge(parts)) : parts[0]), { level: 9 });
+      const joined = parts.length < 2 ? parts[0] : kind in OVER ? { r: parts.flatMap((x) => x.r), l: parts.flatMap((x) => x.l) } : kind === 'loipe' ? mergeLoipe(parts) : merge(parts);
+      const body = gzipSync(JSON.stringify(joined), { level: 9 });
       bytes += body.length;
       jobs.push([k, body]);
     }
@@ -268,11 +305,11 @@ async function hochladen(dirs, polys) {
     }
     // gesammelte Kacheln: alte Zellen ohne Netz weg, neue eintragen
     const part = idx[kind];
-    const gone = Object.keys(part.cells).filter((k) => tiles.has(tileOf(k)) && !got[k]);
+    const gone = Object.keys(part.cells).filter((k) => tiles.has(tileKey(k)) && !got[k]);
     // ungepackte Vorgänger (sammeln.mjs) der neuen Zellen und alle Dateien weggefallener Zellen löschen
     const del = [...Object.keys(got).filter((k) => part.cells[k] > 0).map((k) => knotFile(kind, k)), ...gone.flatMap((k) => [knotFile(kind, k), `${knotFile(kind, k)}.gz`])];
     if (dry) {
-      const had = Object.keys(part.cells).filter((k) => tiles.has(tileOf(k)));
+      const had = Object.keys(part.cells).filter((k) => tiles.has(tileKey(k)));
       console.log(`${kind} (trocken): neu ${Object.keys(got).length} Zellen, bisher ${had.length} in diesen Kacheln, davon ohne neue Daten ${gone.length}: ${gone.slice(0, 20).join(' ')}`);
       continue;
     }
