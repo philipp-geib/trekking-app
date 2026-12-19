@@ -1,6 +1,7 @@
 // Wird vor dem Laden jeder Seite in die WebView gespritzt: kennzeichnet die App (window.TREKKING_SHELL) und ersetzt
 // navigator.geolocation durch den Standort der App (kein Website-Standort-Dialog, Aufzeichnung bei gesperrtem Bildschirm).
 // App → Seite: window.__trekkingGeo(pos), window.__trekkingGeoError(code, text). Seite → App: postMessage {type:'geo', …}.
+// workout: App sagt die Schritte einer geführten Einheit bei gesperrtem Bildschirm an ({type:'workout'}, src/workout.ts).
 // speech: Seite spricht über die App ({type:'say'|'hush'|'voices'}, Antwort window.__trekkingVoices(list)).
 // renew: iPhone-App erinnert vor dem Ablauf (SideStore) – Seite zeigt dafür einen Schalter, meldet {type:'expiryNotes', on}.
 // build: Build-Nummer der App (Android versionCode / iOS buildNumber) → Update-Hinweis der Seite (lib/appUpdate).
@@ -13,12 +14,14 @@
 // baro (buildNumber 14 / versionCode 12): Standorte einer Tour tragen coords.pressure (hPa, src/baro.ts) → Höhenmeter wie Strava.
 // inbox (version 6, versionCode 15 / buildNumber 18): {type:'note', id, title, body, url} = Mitteilung, {type:'badge', n} = Zahl am App-Symbol (modules/inbox-note).
 // insets: Ränder in CSS-Pixeln (Android zeichnet randlos, die WebView meldet sie aber nicht über env(safe-area-inset-*)).
+// ble (versionCode 21, nur Android): {type:'ble', op, …} → window.__trekkingBle({ev, …}) – Wattmesser/Pulsgurt/Uhr (src/ble.ts); Standorte tragen coords.hr / coords.pw.
+// health (versionCode 20, nur Android): {type:'health', op, id, …} → window.__trekkingHealth(id, Ergebnis) – Health Connect lesen (src/health.ts).
 // settings (versionCode 13 / buildNumber 17): {type:'settings'} öffnet die Einstellungen der App (Standort gesperrt → ein Tipp statt Wegbeschreibung).
 // Android spritzt dies erst bei onPageStarted ein (evaluateJavascript) – nach einem Neuladen zu spät oder gar nicht (Nutzer 13.12.: Seite hielt sich
 // für Chrome, Aufzeichnung brach ab). Deshalb legt app/public/index.html dieselbe Brücke selbst an, wenn sie fehlt (rescue: true); Änderungen am
 // Standort-Teil hier auch dort nachziehen (app/src/lib/__tests__/shellRescue.test.ts vergleicht beide).
-export const bridge = (platform: string, insets: { top: number; bottom: number }, build = 0, selfUpdate = false) => `(function () {
-  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
+export const bridge = (platform: string, insets: { top: number; bottom: number }, build = 0, selfUpdate = false, health = false, ble = false) => `(function () {
+  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, workout: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, health: ${health}, ble: ${ble}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
   if (window.TREKKING_SHELL) {
     // Seite hat die Brücke schon selbst angelegt (app/public/index.html) → nur die Angaben dieser App nachtragen
     if (window.TREKKING_SHELL.rescue) { for (var k in info) window.TREKKING_SHELL[k] = info[k]; try { localStorage.setItem('trekking:shell', JSON.stringify(info)); } catch (e) {} }

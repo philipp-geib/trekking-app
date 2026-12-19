@@ -25,7 +25,7 @@ export const CYCLE: Record<Motion, number> = { walk: 1400, mountain: 1900, climb
 export const REST: Record<Motion, number> = { walk: 0.08, mountain: 0.08, climb: 0.22, run: 0.12, bike: 0.1, mtb: 0.1, road: 0.1, ski: 0, skitour: 0.1, telemark: 0, snowshoe: 0.08, nordic: 0.52 };
 
 /** Icon-Ausschnitt je Bewegung [x, y, Kante] (gemessen per getBBox, scripts/sport-icons/measure.js) */
-export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [6.3, 5.1, 37.9], mountain: [9.3, -5.8, 62.3], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [6.2, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
+export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [6.3, 5.1, 37.9], mountain: [4.7, 3.4, 42.3], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [6.2, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
 
 export const GROUND = 41;
 
@@ -39,9 +39,8 @@ type Style = {
   half?: number;
   poleFwd?: number;
   scenes?: string[];
-  /** Icon: Bodenlinie unter dem Hang bzw. Berg dahinter */
+  /** Icon: Bodenlinie unter dem Hang */
   iconGround?: boolean;
-  iconPeak?: boolean;
   panniers?: boolean;
   tt?: boolean;
   disc?: boolean;
@@ -53,7 +52,7 @@ type Style = {
 };
 const STYLE: Record<Motion, Style> = {
   walk: { hat: 'cap', pack: 'day', scenes: ['trees', 'grass'] },
-  mountain: { hat: 'brim', pack: 'big', slope: -18, lean: 24, half: 4.4, poleFwd: 4.5, scenes: ['peaks', 'rocks'], iconPeak: true },
+  mountain: { hat: 'brim', pack: 'big', slope: -18, lean: 24, half: 4.4, poleFwd: 4.5, scenes: ['peaks', 'rocks'] },
   climb: { hat: 'climb', pack: 'day' },
   run: { hat: 'none', lean: 13, half: 1.15, scenes: ['wind'] },
   bike: { hat: 'helmet', panniers: true, scenes: ['hills', 'trees'] },
@@ -333,22 +332,9 @@ function scenes(o: Out, speed: number) {
   }
 }
 
-/** Nur im Icon: Boden unter dem Hang bzw. Berg dahinter */
+/** Nur im Icon: Boden unter dem Hang. Kein Berg mehr hinter dem Bergwanderer (Nutzer 18.12.: Icon wirkte kleiner, Zusatz-Element) */
 function iconExtras(o: Out, x0: number, x1: number) {
   if (O.iconGround) scene(o, { d: path({ x: x0, y: G + 0.6 }, { x: x1, y: G + 0.6 }), w: 1.2, ic: true });
-  if (O.iconPeak) {
-    // Berg, dessen linke Flanke der Weg unter den Füßen ist; vor der Figur knickt er zum Gipfel über Kopfhöhe ab,
-    // Schneekappe ausgespart (Nutzer 30.11., Artefakt „Bergwandern-Figur“ Variante 4 ohne Nebengipfel, Knick früher)
-    const a = world({ x: x0 - 2, y: G + 0.4 });
-    const knick = world({ x: x1 - 4, y: G + 0.4 });
-    const sum = { x: world({ x: x1 + 4, y: G + 0.4 }).x + 4, y: 13 };
-    const right = { x: sum.x + (a.y - sum.y) * 0.62, y: a.y };
-    const L = { x: sum.x + (knick.x - sum.x) * 0.32, y: sum.y + (knick.y - sum.y) * 0.32 };
-    const R = { x: sum.x + (right.x - sum.x) * 0.32, y: sum.y + (right.y - sum.y) * 0.32 };
-    const cap = [L, { x: L.x + (R.x - L.x) * 0.3, y: L.y + 2.2 }, { x: L.x + (R.x - L.x) * 0.55, y: L.y }, { x: L.x + (R.x - L.x) * 0.8, y: R.y + 2 }, R];
-    scene(o, { d: path(a, knick, ...cap, right) + 'Z', fill: true, o: 0.28, ic: true, bg: true });
-    scene(o, { d: path(sum, ...cap.slice().reverse()) + 'Z', fill: true, o: 0.1, ic: true, bg: true });
-  }
 }
 
 /** Punkt aus dem Hang-Bild (gedreht um 28/29) in Bildkoordinaten */
@@ -482,11 +468,13 @@ function walker(p: number): Pose {
   leg(o, hip, near.ankle, near.pitch, false, true);
   // Icon: Arm angewinkelt nach vorn, Stock fast senkrecht mit Griff über der Hand (Nutzer 29.11.: flach schräg vorn
   // mit tiefer Hand sah aus wie ein Blindenstock; davor: Stock wie ein Bein). Nur noch Schneeschuh.
-  const nearArm = ICON && O === STYLE.snowshoe ? (() => { const elbow = at(shoulder, 5.6, 20 - lean); return { elbow, hand: at(elbow, 5.0, 80 - lean) }; })() : armPose(1);
+  // Icon-Stock: Schneeschuh und Bergwandern (Berater 18.12.: Stock als Merkmal statt Berg)
+  const iconPole = ICON && (O === STYLE.snowshoe || O === STYLE.mountain);
+  const nearArm = iconPole ? (() => { const elbow = at(shoulder, 5.6, 20 - lean); return { elbow, hand: at(elbow, 5.0, 80 - lean) }; })() : armPose(1);
   arm(o, shoulder, nearArm.elbow, nearArm.hand, false);
   const g2 = footWalk(p + 0.5, hx, half, stance);
   // Wandern (29.11., Variante A) und Bergwandern (30.11., Berg statt Stock) im Icon ganz ohne Stock
-  if (!ICON || O === STYLE.snowshoe) pole(o, ICON ? add(nearArm.hand, 0, -0.8) : nearArm.hand, { x: ICON ? nearArm.hand.x + 3.5 : Math.max(nearArm.hand.x + 0.5, g2.ankle.x + fwd), y: G }, false);
+  if (!ICON || iconPole) pole(o, ICON ? add(nearArm.hand, 0, -0.8) : nearArm.hand, { x: ICON ? nearArm.hand.x + 3.5 : Math.max(nearArm.hand.x + 0.5, g2.ankle.x + fwd), y: G }, false);
   return { shapes: o, rot: O.slope ?? 0 };
 }
 

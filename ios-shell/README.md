@@ -1,6 +1,6 @@
 # TREKKING für iPhone (SideStore) und Android (APK)
 
-Kleine native App um die Web-App (trek-king.pages.dev): Standort, Aufzeichnung und Sprachansagen auch bei gesperrtem
+Kleine native App um die Web-App (app.my-trekking.de, früher trek-king.pages.dev): Standort, Aufzeichnung und Sprachansagen auch bei gesperrtem
 Bildschirm, Google-Anmeldung, Hinweis vor dem Ablauf. Alles andere kommt wie gewohnt aus der Web-App.
 
 ## Installieren (einmalig, je Person)
@@ -38,7 +38,7 @@ Offizielle Anleitung: <https://docs.sidestore.io> (Reiter „iOS 18.0+“). Kurz
 10. **My Apps** → neben SideStore auf **„7 DAYS“** tippen (bei Zertifikat-Frage „Yes“/„Refresh Now“).
 
 **TREKKING installieren**
-11. In Safari <https://trek-king.pages.dev/app/TREKKING.ipa> laden.
+11. In Safari <https://app.my-trekking.de/app/TREKKING.ipa> laden.
 12. SideStore → **My Apps** → **+** → Downloads → TREKKING.ipa. Frage zur Erweiterung (Live-Aktivität) →
     **„Register App ID for Each Extension“**.
 13. TREKKING öffnen, Konto anlegen bzw. anmelden – beim ersten Tourstart Standort erlauben (**„Beim Verwenden der App“** reicht).
@@ -88,7 +88,7 @@ SideStore klappt – dann kann SideStore TREKKING selbst erneuern.
 
 ## Android (einmalig, je Person)
 
-1. Auf dem Handy **TREKKING.apk** laden: Einladungsseite bzw. <https://trek-king.pages.dev/app/TREKKING.apk> (oder GitHub → Releases → „Android-App“).
+1. Auf dem Handy **TREKKING.apk** laden: Einladungsseite bzw. <https://app.my-trekking.de/app/TREKKING.apk> (oder GitHub → Releases → „Android-App“).
 2. Datei öffnen, „Aus dieser Quelle installieren“ erlauben (Play Protect ggf. „Trotzdem installieren“).
 3. TREKKING öffnen, anmelden bzw. Zugang anfragen – beim ersten Tourstart Standort erlauben (**„Nur bei Nutzung der App“** reicht).
 

@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Bluetooth-Sensoren (Wattmesser, Pulsgurt). Ab Android 12 eigene Rechte; die Suche dient nie der Ortung (neverForLocation).
+       Bis Android 11 braucht die Suche das Standort-Recht – das hat die App für die Aufzeichnung ohnehin. -->
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+  <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+</manifest>

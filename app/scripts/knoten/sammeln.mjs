@@ -16,7 +16,7 @@ if (!KEY) {
   console.error('SUPABASE_SERVICE_KEY fehlt (GitHub: Settings → Secrets and variables → Actions).');
   process.exit(1);
 }
-const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 // 120 Tage: Länder-Kacheln frischt vorrat-osm.yml quartalsweise auf (Nutzer 15.12.) – hier nur Ränder
 const AGE = Number(process.env.KNOTEN_ALTER ?? 120) * 864e5;
 const END = Date.now() + Number(process.env.KNOTEN_MINUTEN ?? 320) * 60e3;

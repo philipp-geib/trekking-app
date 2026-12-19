@@ -172,7 +172,8 @@ export function formatDistance(meters: number): string {
 export function formatDuration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60000));
   const h = Math.floor(minutes / 60);
-  return h ? `${h} h ${String(minutes % 60).padStart(2, '0')} min` : `${minutes} min`;
+  // ein Format überall (Nutzer 19.12., „Gleiche Werte überall“): wie die Kacheln „2:05 h“, unter einer Stunde „27 min“
+  return h ? `${h}:${String(minutes % 60).padStart(2, '0')} h` : `${minutes} min`;
 }
 
 const DIRECTIONS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];

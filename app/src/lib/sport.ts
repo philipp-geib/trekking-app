@@ -132,12 +132,20 @@ const snap = (sport: Sport, v: number) => {
   return Math.min(max, Math.max(min, Math.round(Math.round(v / step) * step * 10) / 10));
 };
 
-/** Eingestelltes Ø-Tempo (km/h) – ohne eigene Angabe Standard × altes Tempo-Faktor */
-export const speedOf = (set: PaceSet, sport: Sport) => set.speeds?.[sport] ?? snap(sport, flatKmh(sport) * (set.pace ?? 1));
+// Aus den Gemachten Touren gelerntes Tempo (lib/learnedSpeeds, Nutzer 18.12.) – greift nur ohne eigene Angabe
+let learned: Speeds = {};
+export const setLearnedSpeeds = (s: Speeds) => {
+  learned = s;
+};
+/** woher das Tempo kommt: selbst eingestellt, aus den Touren gelernt, Standard */
+export const speedSource = (set: PaceSet, sport: Sport): 'own' | 'learned' | 'default' => (set.speeds?.[sport] ? 'own' : learned[sport] ? 'learned' : 'default');
+
+/** Eingestelltes Ø-Tempo (km/h) – ohne eigene Angabe gelernt, sonst Standard × altes Tempo-Faktor */
+export const speedOf = (set: PaceSet, sport: Sport) => set.speeds?.[sport] ?? learned[sport] ?? snap(sport, flatKmh(sport) * (set.pace ?? 1));
 
 /** Faktor auf die Standardzeit (für `moveTime`, Fortschritt, Coach) */
 export const paceOf = (set: PaceSet, sport: Sport) => {
-  const v = set.speeds?.[sport];
+  const v = set.speeds?.[sport] ?? learned[sport];
   return v ? v / flatKmh(sport) : set.pace ?? 1;
 };
 

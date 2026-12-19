@@ -4,7 +4,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { appUpdate } from '../modules/app-update';
 
-const HOME = 'https://trek-king.pages.dev';
+const HOME = 'https://app.my-trekking.de';
 let ready: { v: number; file: File } | null = null;
 let loading: Promise<void> | null = null;
 let lastCheck = 0;

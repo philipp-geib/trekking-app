@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version        = '0.1.0'
   s.summary        = 'Mitteilungen der Seite + Zahl am App-Symbol'
   s.author         = 'TREKKING'
-  s.homepage       = 'https://trek-king.pages.dev'
+  s.homepage       = 'https://app.my-trekking.de'
   s.platforms      = { :ios => '15.1' }
   s.source         = { git: '' }
   s.static_framework = true

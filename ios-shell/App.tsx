@@ -1,4 +1,4 @@
-// TREKKING für iPhone und Android: die Web-App (trek-king.pages.dev) in einer WebView. Nativ dazu: Standort, Aufzeichnung und
+// TREKKING für iPhone und Android: die Web-App (app.my-trekking.de) in einer WebView. Nativ dazu: Standort, Aufzeichnung und
 // Sprachansagen bei gesperrtem Bildschirm, Kamera-Fotos in die Mediathek (src/photos.ts), Google-Anmeldung im Browser-Fenster, Hinweis vor dem Ablauf (nur iPhone/SideStore).
 // Android: randlos – Ränder gehen per Brücke an die Seite (lib/webSafeArea.ts), Zurück-Taste = Zurück in der WebView,
 // während einer Tour über dem Sperrbildschirm (modules/lock-screen). iPhone: App-Symbol nach Farbe + Darstellung (modules/app-icon).
@@ -21,9 +21,12 @@ import { isEn, setLang } from './src/lang';
 import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg } from './src/guide';
 import { clearGroupLive, setGroupLive } from './src/groupLive';
 import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
+import { clearWorkout, setWorkout, workoutPaused, type WorkoutMsg } from './src/workout';
 import { savePhoto } from './src/photos';
 import { inboxBadge, inboxNote } from './src/inbox';
 import { shareFile, shareText } from './src/files';
+import { health, healthOk } from './src/health';
+import { ble, bleOk } from './src/ble';
 import { canInstall, installReady, prepare, selfUpdateOk, updateNow } from './src/selfUpdate';
 import { currentPosition, ensureLocation, gpsOn, improveAccuracy, reviveTour, setDeliver, setWatch, startTour, stopTour, takeBuffer, peekBuffer, ackBuffer, type Loc } from './src/location';
 import { setAppIcon } from './modules/app-icon';
@@ -31,7 +34,9 @@ import { showWhenLocked } from './modules/lock-screen';
 import { watchGps } from './modules/gps-watch';
 import { hideEdgeEffects } from './modules/edge-effect';
 
-const HOME = 'https://trek-king.pages.dev';
+// bis zum Umzug trek-king.pages.dev (docs/claude/domain-umzug.md): alte Adresse lädt die Hülle nicht mehr (anderer Speicher),
+// nur der App Link aus alten Code-Mails (target) und das SideStore-Update erkennen sie noch.
+const HOME = 'https://app.my-trekking.de';
 /** Adresse gehört zu TREKKING (genau dieser Ursprung – „…pages.dev.evil.tld“ fing mit HOME an und galt als eigene Seite) */
 const inApp = (url: string) => url === HOME || (url.startsWith(HOME) && /^[/?#]/.test(url.charAt(HOME.length)));
 /** Build-Nummer aus app.json (beim Bauen eingebettet) – höher als in /app/version.json = aktuell */
@@ -87,7 +92,7 @@ function insets() {
 /** Einladungs-/App-Link trekking://open?to=/pfad → Pfad innerhalb von TREKKING (sonst null) */
 function target(url: string | null | undefined): string | null {
   // App Link (Android): Knopf „Direkt anmelden“ aus der Code-Mail
-  const a = url?.match(/^https:\/\/trek-king\.pages\.dev(\/anmelden(?:\?[^#\\]*)?)$/);
+  const a = url?.match(/^https:\/\/(?:app\.my-trekking\.de|trek-king\.pages\.dev)(\/anmelden(?:\?[^#\\]*)?)$/);
   if (a) return a[1];
   const m = url?.match(/^trekking:\/\/open\?to=([^#]+)/);
   if (!m) return null;
@@ -128,7 +133,7 @@ function Shell() {
   const [start, setStart] = useState<string | null>(null);
   const canBack = useRef(false);
   const wantUpdate = useRef(false);
-  const BRIDGE = useMemo(() => bridge(Platform.OS, insets(), BUILD, selfUpdateOk()), []);
+  const BRIDGE = useMemo(() => bridge(Platform.OS, insets(), BUILD, selfUpdateOk(), healthOk(), bleOk()), []);
   // Ränder können sich ändern (3-Tasten- ↔ Gesten-Navigation, Start vor dem Anlegen des Fensters) → an die Seite (webSafeArea hört auf resize)
   const live = useSafeAreaInsets();
   const sendInsets = useCallback(() => {
@@ -377,12 +382,16 @@ function Shell() {
           }
           break;
         case 'nav':
-          if (!m.on) (clearKm(), clearGroupLive());
+          if (!m.on) (clearKm(), clearGroupLive(), clearWorkout());
           kmPaused(!!m.pausedAt);
+          workoutPaused(!!m.pausedAt);
           void onNav(m as unknown as NavMsg);
           break;
         case 'km':
           setKm(m as unknown as KmMsg);
+          break;
+        case 'workout':
+          setWorkout(m as unknown as WorkoutMsg);
           break;
         case 'groupLive':
           setGroupLive(m);
@@ -445,6 +454,19 @@ function Shell() {
           break;
         case 'badge':
           inboxBadge(m.n);
+          break;
+        case 'health':
+          // Health Connect (Android): Rechte, Trainings, Schlaf/Ruhepuls/HRV – Antwort immer, auch bei Fehler (null)
+          if (typeof m.id === 'string') {
+            const id = m.id;
+            void health(m)
+              .catch(() => null)
+              .then((r) => inject(`window.__trekkingHealth && window.__trekkingHealth(${JSON.stringify(id)}, ${JSON.stringify(r ?? null)})`));
+          }
+          break;
+        case 'ble':
+          // Bluetooth-Sensoren (Android): suchen, verbinden, Messwerte an die Seite
+          void ble(m, inject).catch(() => undefined);
           break;
         case 'settings':
           // Einstellungen dieser App (Standort gesperrt → Berechtigungen), Seite bietet es nur an, wenn die App es kann
@@ -536,7 +558,7 @@ function Shell() {
         onOpenWindow={(e: WebViewOpenWindowEvent) => {
           // nur Web, Mail, Telefon und das eigene Update über SideStore – keine App-Links (trekking://, intent:) aus Seiteninhalten
           const u = e.nativeEvent.targetUrl;
-          if (/^(https?|mailto|tel):/i.test(u) || u.startsWith('sidestore://install?url=https%3A%2F%2Ftrek-king.pages.dev%2Fapp%2FTREKKING.ipa')) void Linking.openURL(u);
+          if (/^(https?|mailto|tel):/i.test(u) || /^sidestore:\/\/install\?url=https%3A%2F%2F(app\.my-trekking\.de|trek-king\.pages\.dev)%2Fapp%2FTREKKING\.ipa/.test(u)) void Linking.openURL(u);
         }}
         onNavigationStateChange={(st: { canGoBack: boolean }) => {
           canBack.current = st.canGoBack;

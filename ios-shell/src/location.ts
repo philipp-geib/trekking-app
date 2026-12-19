@@ -7,16 +7,18 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 import { pressureAt, startBaro, stopBaro } from './baro';
+import { sensorsAt } from './ble';
 import { guideStep } from './guide';
 import { groupLiveBackground } from './groupLive';
 import { kmBackground } from './km';
+import { workoutBackground } from './workout';
 
 export { TASK } from './task';
 import { TASK } from './task';
 
 export type Loc = {
   timestamp: number;
-  coords: { latitude: number; longitude: number; accuracy: number | null; altitude: number | null; altitudeAccuracy: number | null; heading: number | null; speed: number | null; pressure?: number | null };
+  coords: { latitude: number; longitude: number; accuracy: number | null; altitude: number | null; altitudeAccuracy: number | null; heading: number | null; speed: number | null; pressure?: number | null; hr?: number; pw?: number };
 };
 
 const plain = (l: Location.LocationObject): Loc => ({
@@ -31,6 +33,8 @@ const plain = (l: Location.LocationObject): Loc => ({
     speed: l.coords.speed,
     // Luftdruck (hPa) aus src/baro.ts – nur während einer Tour (Höhenmeter wie Strava)
     pressure: pressureAt(l.timestamp),
+    // Puls/Leistung der Bluetooth-Sensoren (src/ble.ts), falls die Seite gerade schläft
+    ...sensorsAt(l.timestamp),
   },
 });
 
@@ -88,6 +92,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ 
   if (error || !data) return;
   if (data.locations.length) lastFix = Date.now();
   const active = AppState.currentState === 'active';
+  if (!active) workoutBackground();
   for (const raw of data.locations) {
     const l = plain(raw);
     guideStep(l, !active);

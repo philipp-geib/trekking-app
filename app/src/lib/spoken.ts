@@ -76,6 +76,10 @@ export const sayClimbStart = (i: number, n: number, gain: number): Spoken => ({
 export const sayClimbTop = (rest: number): Spoken =>
   both((en) => (en ? `${spokenDist(rest, en)} to the top of the climb.` : `Noch ${spokenDist(rest, en, false)} bis zum Ende des Anstiegs.`));
 
+/** Abgekürzt (Nutzer 9./18.12.): ein Satz, wie viel der Tour ausgelassen wurde */
+export const sayShortcut = (skipped: number): Spoken =>
+  both((en) => (en ? `Shortcut. ${spokenDist(skipped, en)} of the tour skipped.` : `Abgekürzt. ${spokenDist(skipped, en, false)} der Tour ausgelassen.`));
+
 /** Tour verlassen (Titel aus alertText, englisch übersetzt mitgegeben) */
 export const sayOff = (title: Spoken, dist: number): Spoken =>
   both((en) => (en ? `${title.en}. ${spokenDist(dist, en)} off the tour.` : `${title.de}. ${spokenDist(dist, en, false)} neben der Tour.`));
@@ -86,6 +90,14 @@ export const sayNoWay = (dist: number): Spoken =>
     en
       ? `${spokenDist(dist, en)} off the tour. No connection to reroute. Check the map or turn back.`
       : `${spokenDist(dist, en, false)} neben der Tour. Kein Netz zum Umplanen. Schau auf die Karte oder dreh um.`,
+  );
+
+/** Weit weg gestartet, ohne Netz (Nutzer 18.12.): kein „neben der Tour“ – man ist auf dem Weg zum Start */
+export const sayNoWayStart = (dist: number): Spoken =>
+  both((en) =>
+    en
+      ? `Start of the tour ${spokenDist(dist, en)} away. No connection to plan the way. Check the map.`
+      : `Start der Tour ${spokenDist(dist, en, false)} entfernt. Kein Netz zum Planen des Wegs. Schau auf die Karte.`,
   );
 
 /** Pace gesprochen: „5 Minuten 12“ / „5 minutes 12“ */
@@ -111,6 +123,7 @@ export const SAY = {
   rejoin: { de: 'Weg zurück zur Tour berechnet.', en: 'Found a way back to the tour.' },
   rejoinGoal: { de: 'Neuer Weg zum Ziel berechnet.', en: 'Found a new way to the destination.' },
   rejoinStart: { de: 'Weg zum Start der Tour berechnet.', en: 'Found a way to the start of the tour.' },
+  rejoinBlock: { de: 'Weg gesperrt. Neuer Weg drumherum berechnet.', en: 'Way blocked. Found a way around.' },
   voiceOn: { de: 'Sprachansagen an.', en: 'Voice guidance on.' },
   sample: { de: 'In 300 Metern rechts abbiegen.', en: 'In 300 metres, turn right.' },
 } satisfies Record<string, Spoken>;

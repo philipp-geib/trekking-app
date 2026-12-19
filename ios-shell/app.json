@@ -20,7 +20,7 @@
     "ios": {
       "bundleIdentifier": "de.philippgeib.trekking.app",
       "supportsTablet": false,
-      "buildNumber": "23",
+      "buildNumber": "24",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -31,6 +31,7 @@
           "audio"
         ],
         "WKAppBoundDomains": [
+          "app.my-trekking.de",
           "trek-king.pages.dev"
         ],
         "NSCameraUsageDescription": "Mit der Kamera hältst du Fotos unterwegs fest.",
@@ -77,16 +78,20 @@
       "./plugins/withAppIcons",
       "./plugins/withNoForceDark",
       "./plugins/withLiveActivityView",
-      "./plugins/withRenewIntent"
+      "./plugins/withRenewIntent",
+      "./plugins/withHealthConnect"
     ],
     "android": {
       "package": "de.philippgeib.trekking.app",
-      "versionCode": 19,
+      "versionCode": 20,
       "intentFilters": [
         {
           "action": "VIEW",
           "autoVerify": true,
-          "data": [{ "scheme": "https", "host": "trek-king.pages.dev", "pathPrefix": "/anmelden" }],
+          "data": [
+            { "scheme": "https", "host": "app.my-trekking.de", "pathPrefix": "/anmelden" },
+            { "scheme": "https", "host": "trek-king.pages.dev", "pathPrefix": "/anmelden" }
+          ],
           "category": ["BROWSABLE", "DEFAULT"]
         }
       ],
@@ -108,7 +113,13 @@
         "android.permission.POST_PROMOTED_NOTIFICATIONS",
         "WAKE_LOCK",
         "android.permission.REQUEST_INSTALL_PACKAGES",
-        "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"
+        "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
+        "android.permission.health.READ_EXERCISE",
+        "android.permission.health.READ_EXERCISE_ROUTES",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_SLEEP",
+        "android.permission.health.READ_RESTING_HEART_RATE",
+        "android.permission.health.READ_HEART_RATE_VARIABILITY"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
