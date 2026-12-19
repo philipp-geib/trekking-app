@@ -5,10 +5,12 @@
 /** Zell-Datei: Wege [id, Merkmale, lng/lat flach (6 Stellen)] und Loipen-Relationen [id, Merkmale, Weg-Ids] */
 export type LoipeCell = { w: [number, Record<string, string>, number[]][]; r: [number, Record<string, string>, number[]][] };
 
+const KEEP = new Set(['name', 'ref', 'lit', 'area', 'route', 'website', 'contact:website', 'opening_hours', 'operator']);
+
 /** Merkmale, die lib/loipen liest (Name, Stufe, Technik, Licht) – Rest fällt weg, spart Speicher */
 export function loipeTags(t: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(t)) if (v != null && (k.startsWith('piste:') || k === 'name' || k === 'ref' || k === 'lit' || k === 'area' || k === 'route')) out[k] = v;
+  for (const [k, v] of Object.entries(t)) if (v != null && (k.startsWith('piste:') || KEEP.has(k))) out[k] = v;
   return out;
 }
 
