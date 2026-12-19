@@ -11,10 +11,11 @@ import { createInterface } from 'node:readline';
 import { gzipSync } from 'node:zlib';
 import { knotFile, KNOT_BUCKET, PAD, SIZE, tileOf } from '../../src/lib/bikeQueries.ts';
 import { parseBikeOverpass, parseKnotOverpass, simplify } from '../../src/lib/bikeRoutes.ts';
-import { merge } from './merge.mjs';
+import { loipeTags } from '../../src/lib/loipenVorrat.ts';
+import { merge, mergeLoipe } from './merge.mjs';
 
 const [mode, ...args] = process.argv.slice(2);
-const KINDS = ['route', 'hike', 'bike', 'foot'];
+const KINDS = ['route', 'hike', 'bike', 'foot', 'loipe'];
 const PLACE = new Set(['city', 'town', 'village']);
 const ROLES = new Set(['', 'forward', 'main']);
 
@@ -43,6 +44,7 @@ async function zerlegen(file, dir) {
   const nodes = new Map(); // Zelle → Orte/Knoten (getaggte Punkte)
   const ways = new Map(); // id → { c: Float64Array [lon, lat, …], hw, sf, b: [w, s, e, n] }
   const rels = []; // { id, kind, tags, ways: [id] }
+  const loipeRels = []; // { id, tags, ways: [id] }
   const rl = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
   for await (const line of rl) {
     const type = line[0];
@@ -68,9 +70,16 @@ async function zerlegen(file, dir) {
       const c = Float64Array.from(pts);
       let w = 180, s = 90, e = -180, nn = -90;
       for (let i = 0; i < c.length; i += 2) (w = Math.min(w, c[i])), (e = Math.max(e, c[i])), (s = Math.min(s, c[i + 1])), (nn = Math.max(nn, c[i + 1]));
-      ways.set(id, { c, hw: t.highway, sf: t.surface, b: [w, s, e, nn] });
+      // Loipen-Wege behalten ihre Merkmale (Name, Stufe, Technik – Nutzer 19.12.: Loipen im Vorrat wie Radwege)
+      ways.set(id, { c, hw: t.highway, sf: t.surface, b: [w, s, e, nn], lt: t['piste:type'] === 'nordic' ? loipeTags(t) : undefined });
     } else if (type === 'r') {
       const t = tagsOf(f.T);
+      if (t['piste:type'] === 'nordic' && /^(piste|ski)$/.test(t.route ?? '')) {
+        // Loipe: alle Wege, jede Rolle (wie `way(r.r)` in loipenQuery)
+        const list = (f.M ?? '').split(',').filter((m) => m[0] === 'w').map((m) => Number(m.slice(1, m.indexOf('@'))));
+        loipeRels.push({ id, tags: loipeTags(t), ways: list });
+        continue;
+      }
       const kind = kindOf(t);
       if (!kind) continue;
       const list = [];
@@ -129,7 +138,44 @@ async function zerlegen(file, dir) {
       n++;
     }
   }
+  n += loipenZerlegen(ways, loipeRels, dir);
   console.log(`${dir}: ${n} Zellen`);
+}
+
+// Loipen je Zelle: lose Loipen-Wege, die die Zelle berühren, und jede Loipen-Relation mit einem Weg in der Zelle samt ALLER ihrer Wege
+// (die App lädt mehrere Zellen und legt sie zusammen – so ist eine Loipe nie halb). Format lib/loipenVorrat `LoipeCell`.
+function loipenZerlegen(ways, loipeRels, dir) {
+  const per = new Map(); // Zelle → { w: Set<id>, r: Set<rel> }
+  const at = (k) => per.get(k) ?? per.set(k, { w: new Set(), r: new Set() }).get(k);
+  const cellsOf = ([ww, s, e, n]) => {
+    const out = [];
+    for (let i = Math.floor(s / SIZE); i <= Math.floor(n / SIZE); i++) for (let j = Math.floor(ww / SIZE); j <= Math.floor(e / SIZE); j++) out.push(`${i},${j}`);
+    return out;
+  };
+  for (const [id, w] of ways) if (w.lt) for (const k of cellsOf(w.b)) at(k).w.add(id);
+  for (const r of loipeRels) {
+    const mine = r.ways.filter((id) => ways.has(id));
+    if (!mine.length) continue;
+    const cells = new Set(mine.flatMap((id) => cellsOf(ways.get(id).b)));
+    for (const k of cells) {
+      const c = at(k);
+      c.r.add(r);
+      for (const id of mine) c.w.add(id);
+    }
+  }
+  mkdirSync(`${dir}/loipe`, { recursive: true });
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  for (const [k, c] of per) {
+    const [i, j] = k.split(',').map(Number);
+    const w = [...c.w].map((id) => {
+      const x = ways.get(id);
+      return [id, x.lt ?? {}, Array.from(x.c, r6)];
+    });
+    const r = [...c.r].map((x) => [x.id, x.tags, x.ways.filter((id) => ways.has(id))]);
+    writeFileSync(`${dir}/loipe/${i}_${j}.json`, JSON.stringify({ w, r }));
+  }
+  console.log(`${dir}: ${loipeRels.length} Loipen-Relationen, ${per.size} Loipen-Zellen`);
+  return per.size;
 }
 
 // Geofabrik-Umriss (.poly): Ringe, „!“ = Loch
@@ -183,7 +229,7 @@ async function hochladen(dirs, polys) {
   console.log(`Kacheln ganz abgedeckt: ${tiles.size}`);
   const old = await fetch(`${URL}/storage/v1/object/public/${KNOT_BUCKET}/index.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (!old?.v) console.log('Kein altes Verzeichnis – neu');
-  const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
+  const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, loipe: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
   for (const k of KINDS) idx[k] ??= { tiles: {}, cells: {} };
   // Zellen gepackt (gzip, ~4× kleiner – mehr Länder im freien Supabase-Speicher), im Verzeichnis mit negativem Zeitstempel
   const put = async (path, body, type = 'application/json') => {
@@ -210,7 +256,7 @@ async function hochladen(dirs, polys) {
       const k = f.replace('.json', '').replace('_', ',');
       if (!tiles.has(tileOf(k))) continue;
       const parts = list.map((p) => JSON.parse(readFileSync(p, 'utf8')));
-      const body = gzipSync(JSON.stringify(parts.length > 1 ? merge(parts) : parts[0]), { level: 9 });
+      const body = gzipSync(JSON.stringify(parts.length > 1 ? (kind === 'loipe' ? mergeLoipe(parts) : merge(parts)) : parts[0]), { level: 9 });
       bytes += body.length;
       jobs.push([k, body]);
     }

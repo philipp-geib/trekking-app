@@ -61,7 +61,7 @@ jobs:
           curl -sSfL --retry 3 -o in.pbf "https://download.openstreetmap.fr/extracts/$R-latest.osm.pbf" || curl -sSfL --retry 3 -o in.pbf "https://download.openstreetmap.fr/extracts/$u-latest.osm.pbf" || curl -sSfL --retry 3 -o in.pbf "https://download.geofabrik.de/$R-latest.osm.pbf"
           curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.openstreetmap.fr/polygons/$R.poly" || curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.openstreetmap.fr/polygons/$u.poly" || curl -sSfL --retry 3 -o "out/poly/$n.poly" "https://download.geofabrik.de/$R.poly"
           ls -la in.pbf; date
-          osmium tags-filter in.pbf r/route=bicycle,hiking,foot n/place=city,town,village n/rcn_ref n/rwn_ref -o f.pbf --overwrite
+          osmium tags-filter in.pbf r/route=bicycle,hiking,foot n/place=city,town,village n/rcn_ref n/rwn_ref w/piste:type=nordic r/piste:type=nordic -o f.pbf --overwrite
           rm in.pbf
           osmium add-locations-to-ways --ignore-missing-nodes f.pbf -f opl,locations_on_ways=true -o "$n.opl" --overwrite
           rm f.pbf

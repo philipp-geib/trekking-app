@@ -44,8 +44,8 @@ export function knotQuery(k: string, foot = false, sub?: Sub): string {
 
 /** Vorrat der Knotenpunkte und Radwege (Supabase Storage, Bucket `knoten`, von der Aktion „Knotenpunkte sammeln“) */
 export const KNOT_BUCKET = 'knoten';
-/** Netz im Vorrat: Rad-Knotenpunkte, Wander-Knotenpunkte, Radwege, Wanderwege */
-export type VorratKind = 'bike' | 'foot' | 'route' | 'hike';
+/** Netz im Vorrat: Rad-Knotenpunkte, Wander-Knotenpunkte, Radwege, Wanderwege, Loipen (lib/loipenVorrat) */
+export type VorratKind = 'bike' | 'foot' | 'route' | 'hike' | 'loipe';
 /** Dateiname einer Zelle im Vorrat: `bike/203_24.json` */
 export const knotFile = (kind: VorratKind, k: string) => `${kind}/${k.replace(',', '_')}.json`;
 /** Kachel (1°) einer Zelle – der Vorrat merkt je Kachel, ob sie vollständig gesammelt ist */
@@ -57,7 +57,7 @@ export const tileOf = (k: string) => {
  * Zelle einer gesammelten Kachel ohne Eintrag = dort kein Netz */
 /** Zeitstempel einer Zelle negativ = Datei gepackt (`<netz>/<i>_<j>.json.gz`, osm.mjs) */
 export type KnotPart = { tiles: Record<string, number>; cells: Record<string, number> };
-export type KnotIndex = { v: 1; at: string; bike: KnotPart; foot: KnotPart; route?: KnotPart; hike?: KnotPart };
+export type KnotIndex = { v: 1; at: string; bike: KnotPart; foot: KnotPart; route?: KnotPart; hike?: KnotPart; loipe?: KnotPart };
 
 /** Gibt es um (lat, lng) Knoten dieses Netzes? Prüft die Zelle und ihre Nachbarn (≈ ±25 km, Grenzgebiet zählt mit).
  * true = Daten da · false = alles gesammelt, nirgends ein Netz · undefined = (teils) nicht gesammelt, unbekannt */

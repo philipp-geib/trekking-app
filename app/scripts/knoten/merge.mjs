@@ -13,3 +13,13 @@ export function merge(parts) {
   }
   return { rels: [...rels.values()], ways: [...ways.values()], [ptKey]: [...pts.values()] };
 }
+
+// Loipen-Zellen (lib/loipenVorrat `LoipeCell`) zusammenlegen: Wege und Relationen je id einmal
+export function mergeLoipe(parts) {
+  const w = new Map(), r = new Map();
+  for (const c of parts) {
+    for (const x of c.w) if (!w.has(x[0])) w.set(x[0], x);
+    for (const x of c.r) if (!r.has(x[0])) r.set(x[0], x);
+  }
+  return { w: [...w.values()], r: [...r.values()] };
+}
