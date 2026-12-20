@@ -320,7 +320,10 @@ async function hochladen(dirs, polys) {
     const now = Date.now();
     for (const t of tiles) part.tiles[t] = now;
     console.log(`${kind}: ${Object.keys(got).length} Zellen hochgeladen, ${gone.length} entfernt, ${del.length} Dateien gelöscht`);
-    await put('index.json', JSON.stringify({ ...idx, at: new Date().toISOString() }));
+    const ix = JSON.stringify({ ...idx, at: new Date().toISOString() });
+    await put('index.json', ix);
+    // gepackt für die App (~6× kleiner, Berater 20.12.: Egress im freien Supabase-Tarif); index.json bleibt für alte Stände und die Skripte
+    await put('index.json.gz', gzipSync(ix, { level: 9 }), 'application/gzip');
   }
   console.log(`Fertig: ${files} Dateien, ${(bytes / 1e6).toFixed(0)} MB gepackt`);
 }

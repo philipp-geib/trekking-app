@@ -9,6 +9,7 @@
 import { BIKE_RELS, HIKE_RELS, bikeQuery, knotFile, knotQuery, KNOT_BUCKET, SIZE } from '../../src/lib/bikeQueries.ts';
 import { parseBikeOverpass, parseKnotOverpass, simplify } from '../../src/lib/bikeRoutes.ts';
 import { merge } from './merge.mjs';
+import { gzipSync } from 'node:zlib';
 
 const URL = 'https://tdvsadiodtpmwmywrfzn.supabase.co';
 const KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -109,6 +110,14 @@ async function put(path, data) {
   }
   throw new Error(`hochladen gescheitert: ${path}`);
 }
+async function putRaw(path, body, type) {
+  for (let a = 0; a < 4; a++) {
+    const res = await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}/${path}`, { method: 'POST', headers: { ...auth, 'Content-Type': type, 'x-upsert': 'true', 'cache-control': '3600' }, body });
+    if (res.ok) return;
+    await sleep(5000 * (a + 1));
+  }
+  throw new Error(`hochladen gescheitert: ${path}`);
+}
 async function remove(paths) {
   if (!paths.length) return;
   await fetch(`${URL}/storage/v1/object/${KNOT_BUCKET}`, { method: 'DELETE', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) });
@@ -121,7 +130,12 @@ const old = await fetch(`${URL}/storage/v1/object/public/${KNOT_BUCKET}/index.js
 const idx = { v: 1, at: '', bike: { tiles: {}, cells: {} }, foot: { tiles: {}, cells: {} }, route: { tiles: {}, cells: {} }, hike: { tiles: {}, cells: {} }, ...(old?.v === 1 ? old : {}) };
 idx.route ??= { tiles: {}, cells: {} };
 idx.hike ??= { tiles: {}, cells: {} };
-const saveIdx = () => put('index.json', { ...idx, at: new Date().toISOString() });
+const saveIdx = async () => {
+  const ix = { ...idx, at: new Date().toISOString() };
+  await put('index.json', ix);
+  // gepackt für die App (lib/vorrat)
+  await putRaw('index.json.gz', gzipSync(JSON.stringify(ix), { level: 9 }), 'application/gzip');
+};
 
 let done = 0, failed = 0;
 outer: for (const kind of KINDS) {
