@@ -11,7 +11,7 @@ import { sensorsAt } from './ble';
 import { guideStep } from './guide';
 import { groupLiveBackground } from './groupLive';
 import { kmBackground } from './km';
-import { workoutBackground } from './workout';
+import { coachStep, workoutBackground } from './workout';
 
 export { TASK } from './task';
 import { TASK } from './task';
@@ -96,6 +96,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ 
   for (const raw of data.locations) {
     const l = plain(raw);
     guideStep(l, !active);
+    coachStep(l, !active);
     if (!active) kmBackground(l);
     if (active && !buffer.length && deliver?.(l)) continue;
     buffer.push(l);

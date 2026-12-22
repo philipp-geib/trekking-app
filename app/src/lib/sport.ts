@@ -20,7 +20,7 @@ type Info = {
 // Eigene BRouter-Profile (app/public/routing, Kopie der Standard-Profile mit milderen Kosten für große Straßen – Nutzer 21.11.:
 // lieber direkt auf der Hauptstraße als Umwege; die Farbe der Wegeart zeigt den Verkehr). planner.ts lädt sie bei Bedarf hoch,
 // klappt das nicht, gilt das Standard-Profil dahinter.
-const FOOT = 'custom_trekking-fuss-8';
+const FOOT = 'custom_trekking-fuss-9';
 const BIKE = 'custom_trekking-rad-5';
 // MTB (Nutzer 28.11.: ähnlich wie Wandern – Pfade gern, große Straßen meiden, Radverbot nie)
 const MTB = 'custom_trekking-mtb-4';
@@ -84,7 +84,11 @@ export const usesPace = (s?: Sport) => s === 'laufen';
 /** Kilometer-Ansage (Zeit je km) – zu Fuß (Wandern, Bergwandern, Laufen, Schneeschuh) */
 export const kmVoiceSport = (s?: Sport) => s === 'wandern' || s === 'bergwandern' || s === 'laufen' || s === 'schneeschuh';
 /** Zurückgelegte Strecke: „Gelaufen“ zu Fuß, sonst „Gefahren“ (Nutzer 23.11.: beim Rad stand „Gelaufen“) */
-export const movedWord = (s?: Sport) => (isFoot(s) || s === 'skitour' || s === 'langlauf' ? 'Gelaufen' : 'Gefahren');
+/** Nutzer 19.12.: Wandern (auch Bergwandern, Klettersteig, Schneeschuh) „gewandert“, Laufen/Skitour/Langlauf „gelaufen“, sonst „gefahren“ */
+export const movedWord = (s?: Sport) =>
+  isHike(s) || s === 'schneeschuh' ? 'Gewandert' : isFoot(s) || s === 'skitour' || s === 'langlauf' ? 'Gelaufen' : 'Gefahren';
+/** Überschrift für das Stück hinter dem Standort (Höhenprofil der Navigation) – gleiche Wortwahl wie `movedWord`, immer aus der aktuellen Sportart */
+export const alreadyWord = (s?: Sport) => `Schon ${movedWord(s).toLowerCase()}`;
 /** Geschätzte Zeit: „Gehzeit“ / „Laufzeit“ / „Fahrzeit“ */
 export const timeWord = (s?: Sport) => (s === 'laufen' || s === 'langlauf' ? 'Laufzeit' : isFoot(s) || s === 'skitour' ? 'Gehzeit' : 'Fahrzeit');
 /** Fahrrad-Sportarten (Wattmesser, Trittfrequenz) */

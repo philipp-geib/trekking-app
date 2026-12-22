@@ -21,7 +21,7 @@
 // für Chrome, Aufzeichnung brach ab). Deshalb legt app/public/index.html dieselbe Brücke selbst an, wenn sie fehlt (rescue: true); Änderungen am
 // Standort-Teil hier auch dort nachziehen (app/src/lib/__tests__/shellRescue.test.ts vergleicht beide).
 export const bridge = (platform: string, insets: { top: number; bottom: number }, build = 0, selfUpdate = false, health = false, ble = false) => `(function () {
-  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, workout: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, health: ${health}, ble: ${ble}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
+  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, workout: true, sessionGuide: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, health: ${health}, ble: ${ble}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
   if (window.TREKKING_SHELL) {
     // Seite hat die Brücke schon selbst angelegt (app/public/index.html) → nur die Angaben dieser App nachtragen
     if (window.TREKKING_SHELL.rescue) { for (var k in info) window.TREKKING_SHELL[k] = info[k]; try { localStorage.setItem('trekking:shell', JSON.stringify(info)); } catch (e) {} }

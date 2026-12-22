@@ -25,7 +25,7 @@ export const CYCLE: Record<Motion, number> = { walk: 1400, mountain: 1900, climb
 export const REST: Record<Motion, number> = { walk: 0.08, mountain: 0.08, climb: 0.22, run: 0.12, bike: 0.1, mtb: 0.1, road: 0.1, ski: 0, skitour: 0.1, telemark: 0, snowshoe: 0.08, nordic: 0.52 };
 
 /** Icon-Ausschnitt je Bewegung [x, y, Kante] (gemessen per getBBox, scripts/sport-icons/measure.js) */
-export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [6.3, 5.1, 37.9], mountain: [4.7, 3.4, 42.3], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [6.2, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
+export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [6.3, 5.1, 37.9], mountain: [4.8, 3.3, 42.3], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [5.8, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
 
 export const GROUND = 41;
 
@@ -468,8 +468,8 @@ function walker(p: number): Pose {
   leg(o, hip, near.ankle, near.pitch, false, true);
   // Icon: Arm angewinkelt nach vorn, Stock fast senkrecht mit Griff über der Hand (Nutzer 29.11.: flach schräg vorn
   // mit tiefer Hand sah aus wie ein Blindenstock; davor: Stock wie ein Bein). Nur noch Schneeschuh.
-  // Icon-Stock: Schneeschuh und Bergwandern (Berater 18.12.: Stock als Merkmal statt Berg)
-  const iconPole = ICON && (O === STYLE.snowshoe || O === STYLE.mountain);
+  // Icon-Stock: früher Schneeschuh und Bergwandern (Berater 18.12.) – Nutzer 20.12.: alle Geh-Figuren im Icon ohne Stock
+  const iconPole = false as boolean;
   const nearArm = iconPole ? (() => { const elbow = at(shoulder, 5.6, 20 - lean); return { elbow, hand: at(elbow, 5.0, 80 - lean) }; })() : armPose(1);
   arm(o, shoulder, nearArm.elbow, nearArm.hand, false);
   const g2 = footWalk(p + 0.5, hx, half, stance);

@@ -14,6 +14,13 @@ const MAX_SPEED = 70;
 const STILL = 0.4;
 /** Im Stand erst ab so viel (m) bzw. 2 × Genauigkeit einen neuen Punkt (Nutzer 15.12.: Zickzack im Hinterhof – GPS sprang zwischen Häusern 20–40 m). */
 const STAND_HOLD = 25;
+/**
+ * Grobe Messung (≥ so viel m Genauigkeit): neuer Punkt erst ab 1,5 × Genauigkeit (Nutzer 20.12., Vergleich mit Strava: 13 min im Wald
+ * gestanden, Messungen ± 28 m zogen die Spur 30–60 m hin und her – dunkle Linie „abseits“). Was im eigenen Fehlerkreis bleibt, beweist keine Bewegung.
+ * Nur ohne klares GPS-Tempo (< `COARSE_GO` m/s oder keins) – beim Gehen mit Doppler-Tempo wie bisher (Labor σ 25 sonst schlechter).
+ */
+const COARSE = 20;
+const COARSE_GO = 0.8;
 
 /**
  * Zustand des Glättungsfilters: geglättete Position, Unsicherheit Position (m²), Zeit der letzten Messung; dazu Geschwindigkeit
@@ -112,7 +119,7 @@ export function trackStep(kf: Kf | undefined, last: { lat: number; lng: number; 
   const at = { lat: next.lat, lng: next.lng };
   if (!last || fresh) return { kf: next, at, moved: 0 };
   const moved = distance(last, at);
-  const need = Math.max(3, acc * 0.7, still(fix.speed) ? Math.max(STAND_HOLD, 2 * acc) : 0);
+  const need = Math.max(3, acc * 0.7, acc >= COARSE && !(fix.speed != null && fix.speed >= COARSE_GO) ? 1.5 * acc : 0, still(fix.speed) ? Math.max(STAND_HOLD, 2 * acc) : 0);
   return { kf: next, at: moved >= need ? at : null, moved };
 }
 
