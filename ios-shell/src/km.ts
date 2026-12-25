@@ -6,25 +6,30 @@ import { kmStep, type KmState } from '../../app/src/lib/kmVoice';
 import type { Sport } from '../../app/src/lib/sport';
 import { speedForFilter, trackStep, type Kf } from '../../app/src/lib/trackFilter';
 import { activityStats } from './activity';
-import { sayInBackground } from './guide';
+import type { ArriveGate } from '../../app/src/lib/arriveGate';
+import { sayInBackground, setGate } from './guide';
+import { clearLap, lapPause, setLap, type LapMsg } from './laps';
 import type { Loc } from './location';
 
 type Last = { lat: number; lng: number; time: number };
 type Stats = { distance: number; up: number; down: number; eleRef: number | null; speed?: number | null };
 /** `stats` fehlt bei Web-Ständen vor dem 28.11. */
-export type KmMsg = { on: boolean; en: boolean; sport: Sport; state: KmState; kf: Kf | null; last: Last; stats?: Stats };
+export type KmMsg = { on: boolean; en: boolean; sport: Sport; state: KmState; kf: Kf | null; last: Last; stats?: Stats; /** Rundtour: Stand der Runden (src/laps.ts) */ lap?: LapMsg | null; /** Durchgänge am Ziel */ gate?: ArriveGate | null; approach?: boolean };
 
 const ELE_THRESHOLD = 5;
-let km: (Omit<KmMsg, 'kf' | 'stats'> & { kf: Kf | undefined; stats: Stats | null }) | null = null;
+let km: (Omit<KmMsg, 'kf' | 'stats' | 'lap' | 'gate' | 'approach'> & { kf: Kf | undefined; stats: Stats | null }) | null = null;
 let paused = false;
 
 /** Tour pausiert (nav-Telegramm): im Hintergrund nichts zählen – wie die Web-App */
 export function kmPaused(p: boolean) {
   paused = p;
+  lapPause(p);
 }
 
 /** Stand aus der Web-App (nur übernehmen, wenn er nicht älter ist als der hier weitergezählte) */
 export function setKm(m: KmMsg) {
+  setLap(m?.lap);
+  if (m && 'gate' in m) setGate(m.gate, !!m.approach);
   if (!m?.state || !m.last) return;
   if (km && km.last.time > m.last.time) return;
   km = { ...m, kf: m.kf ?? undefined, stats: m.stats ? { ...m.stats } : null };
@@ -34,6 +39,7 @@ export function setKm(m: KmMsg) {
 /** Tour zu Ende */
 export function clearKm() {
   km = null;
+  clearLap();
 }
 
 /** Punkt im Hintergrund (Bildschirm aus bzw. App nicht offen) */

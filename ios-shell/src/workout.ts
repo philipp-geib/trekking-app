@@ -9,7 +9,7 @@
 import { AppState } from 'react-native';
 import { guideOn, lastSaidAt, sayInBackground } from './guide';
 import type { Loc } from './location';
-import { coachNext, coachSkip, coachSpoke, gradeAt, newCoach, newStand, standStep, type CoachPlan, type Stand } from '../../app/src/lib/sessionCoachRules';
+import { coachNext, coachSkip, coachSpoke, gradeAt, newCoach, newStand, standStep, stillAt, type CoachPlan, type Stand } from '../../app/src/lib/sessionCoachRules';
 
 type Cue = { at: number; text: string };
 /** `base` = Uhrzeit, zu der die Einheit ohne Stehen bei 0 stünde (Start + Pausen von Hand), `stood` = bisher gestandene Zeit */
@@ -29,7 +29,9 @@ let stand: Stand = newStand();
 /** zuletzt sprach die Seite (App offen) → beim Übernehmen nichts doppelt sagen */
 let pageSpoke = true;
 /** so viel hat sich die Uhr der Einheit seit dem Zeitplan der Seite durch Stehen verschoben (ms) */
-const shift = () => (coach ? Math.max(0, stand.held - coach.stood) : 0);
+const shift = () => (coach ? Math.max(0, stand.held - coach.stood) + still() : 0);
+/** steht gerade ohne neue Messung (Auto-Pause): so lange schon (ms) */
+const still = (now = Date.now()) => now - (stillAt(stand, now) ?? now);
 
 function plan() {
   clearTimeout(timer);
@@ -57,6 +59,8 @@ export function setWorkout(m: WorkoutMsg) {
 
 /** Tour pausiert: die Uhr der Einheit steht – nichts ansagen (nach dem Fortsetzen schickt die Seite den Plan neu) */
 export function workoutPaused(p: boolean) {
+  // Pause von Hand rechnet die Seite an – hier beginnt das Stehen danach neu, sonst zählte sie doppelt
+  if (paused && !p && stand.last != null) stand = { ...stand, last: Date.now(), run: 0 };
   paused = p;
   plan();
 }

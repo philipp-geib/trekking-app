@@ -7,6 +7,7 @@
 // nie Prozent Kraft ohne Messung (Watt → Puls → Gefühl).
 // Eigenständig (nur `spoken`): diese Datei wird mit der Hülle ins öffentliche Bau-Repo gespiegelt (ios-shell/scripts/sync-public.sh) –
 // deshalb eigene kleine Typen/Helfer statt Importen aus workoutGuideRules/trainer (gleiche Form, strukturell verträglich).
+import { DRINK_EVERY, FUEL_FROM } from './fuelRules';
 import type { Spoken } from './spoken';
 
 type Zone = 1 | 2 | 3 | 4 | 5;
@@ -56,6 +57,8 @@ export type CoachPlan = {
   brief?: boolean;
   /** eigenes Tempo auf der Ebene (km/h, Spanne) – nur mit genug Touren der Sportart */
   ownFlat?: [number, number];
+  /** Essen unterwegs: Minuten der Einheit, verteilt auf das, was man dabeihat (lib/fuelRules `eatTimes`) – fehlt/leer = keine Ansage */
+  eats?: number[];
 };
 
 export type CoachState = { said: string[]; /** letzter Satz (ms der Einheit) – auch Schritt-Wechsel und Abbiegen zählen (`coachSpoke`) */ lastAt: number };
@@ -79,7 +82,8 @@ const USUAL_FROM = 3;
 /** außer Anstieg und Abfahrt höchstens ein Satz je 5 Minuten im Schnitt */
 const CALM_EVERY = 300000;
 const CLIMB_KEY = /^(pre|half|top|down|on)-/;
-const FUEL_FROM = 90, FUEL_EVERY = 1800000;
+/** „letzter langer Anstieg“: ab so vielen Höhenmetern; das Essen davor kommt 15–20 min früher */
+const LONG_CLIMB = 150, EAT_LEAD = [15, 20] as const;
 const DOWN = -4;
 
 const de = (n: number, d = 0) => n.toFixed(d).replace('.', ',');
@@ -233,14 +237,28 @@ export function coachNext(p: CoachPlan, s: CoachState, n: CoachNow): CoachSay | 
       return out('route-last', join({ de: `Noch ${dist(last).de}.`, en: `${dist(last).en} to go.` }, st.step.kind === 'cool' || !hard(st.step) ? (p.bike ? { de: 'Locker ausrollen.', en: 'Spin out easy.' } : null) : null));
   }
 
-  // Trinken und Essen (Nutzer 22.12., Richtwerte lib/fuelRules): nur bei langen Einheiten (ab 90 min), nie im harten Schritt –
-  // alle 30 min ein Schluck, ab der zweiten Stunde stündlich essen. Nach den Sätzen zur Strecke (die hängen am Ort). Zählt zur Menge oben; verpasst (> 10 min) = ausgelassen.
-  if (p.min >= FUEL_FROM && !hard(st.step)) {
-    const slot = Math.floor(n.elapsed / FUEL_EVERY);
-    if (slot >= 1 && n.elapsed - slot * FUEL_EVERY < 600000 && !had(`fuel-${slot}`)) {
-      const eat = slot >= 2 && slot % 2 === 0;
-      return out(`fuel-${slot}`, eat ? { de: 'Trink einen Schluck und iss etwas.', en: 'Take a sip and eat something.' } : { de: 'Trink einen Schluck.', en: 'Take a sip.' });
+  // Trinken und Essen (Nutzer 22.12., Richtwerte lib/fuelRules): nur bei langen Einheiten (ab 90 min), nie im harten Schritt und nie im Anstieg.
+  // Essen so oft, wie man etwas dabeihat (`eats`); Trinken alle 25 min, nicht in den letzten 20 min. Nach den Sätzen zur Strecke (die hängen am Ort).
+  // Zählt zur Menge oben; verpasst (> 10 min) = ausgelassen.
+  const inClimb = n.along != null && p.climbs.some((c) => n.along! >= c.start && n.along! < c.end);
+  if (p.min >= FUEL_FROM && !hard(st.step) && !inClimb) {
+    const eats = p.eats ?? [];
+    const mins = n.elapsed / 60000;
+    const next = eats.findIndex((_, i) => !had(`eat-${i}`) && eats[i] > mins - 10);
+    // vor dem letzten langen Anstieg: das nächste Essen 15–20 min vorziehen – nie zusätzlich
+    if (next >= 0 && eats[next] > mins && n.along != null && n.kmh && n.kmh > 1) {
+      const last = [...p.climbs].reverse().find((c) => c.gain >= LONG_CLIMB);
+      const eta = last && last.start > n.along ? (last.start - n.along) / (n.kmh / 3.6) / 60 : null;
+      if (eta != null && eta <= EAT_LEAD[1] && eta >= EAT_LEAD[0] - 10 && !had('eat-climb')) {
+        const r = out('eat-climb', { de: 'Bald kommt der letzte lange Anstieg. Iss jetzt etwas.', en: 'The last long climb is coming up. Eat something now.' });
+        return { ...r, state: { ...r.state, said: [...r.state.said, `eat-${next}`] } };
+      }
     }
+    if (next >= 0 && mins >= eats[next]) return out(`eat-${next}`, { de: 'Iss jetzt etwas und trink einen Schluck.', en: 'Eat something now and take a sip.' });
+    const slot = Math.floor(mins / DRINK_EVERY);
+    const nearEat = eats.some((t) => Math.abs(t - slot * DRINK_EVERY) < 10);
+    if (slot >= 1 && mins - slot * DRINK_EVERY < 10 && mins <= p.min - 20 && !nearEat && !had(`fuel-${slot}`))
+      return out(`fuel-${slot}`, { de: 'Trink einen Schluck, wenn du Durst hast.', en: 'Take a sip if you are thirsty.' });
   }
 
   // eigenes Tempo: nur eben, nur im gleichmäßigen Schritt, als Spanne
@@ -294,8 +312,25 @@ export function gradeAt(p: { cumulative: number[]; ele: (number | null)[] } | nu
 export type Stand = { /** letzte Messung */ last: number | null; lat?: number; lng?: number; /** so lange steht man gerade (ms) */ run: number; /** angehaltene Zeit gesamt (ms) */ held: number };
 export type StandFix = { time: number; lat: number; lng: number; /** Tempo vom GPS in m/s (fehlt/negativ = unbekannt) */ speed?: number | null };
 export const newStand = (): Stand => ({ last: null, run: 0, held: 0 });
-/** erst nach 10 s Stillstand zählt es als Stehen (GPS-Zittern, kurzes Abbremsen) */
-export const STAND_AFTER = 10000;
+/** erst nach 15 s Stillstand zählt es als Stehen (GPS-Zittern, kurzes Abbremsen) – wie die Auto-Pause der Tour (`PAUSE_GAP`), damit beide zusammen anhalten */
+export const STAND_AFTER = 15000;
+/** Im Stehen kommen in der App keine neuen Messungen (Mindestabstand 3–8 m) → seit wann steht die Uhr (Nutzer 23.12.: Tour auf Auto-Pause, Einheit zählte weiter)?
+ *  Die nächste Messung rechnet dieselbe Zeit fest an (`standStep`); war man doch unterwegs (Tunnel), holt die Uhr auf. */
+export const stillAt = (s: Stand | undefined, now: number): number | undefined => {
+  if (s?.last == null) return undefined;
+  const at = s.last + Math.max(0, STAND_AFTER - s.run);
+  return now > at ? at : undefined;
+};
+/** Zähler einer Aufzeichnung; vor der ersten Messung ab dem letzten Punkt bzw. Start der Einheit */
+export function standOf(t: { stand?: Stand; workout?: { at: number }; points: { lat: number; lng: number; time: number }[] }): Stand {
+  if (t.stand) return t.stand;
+  const p = t.points[t.points.length - 1];
+  return p && t.workout ? { ...newStand(), last: Math.max(p.time, t.workout.at), lat: p.lat, lng: p.lng } : newStand();
+}
+/** Ab wann die Uhr der Einheit steht: von Hand pausiert oder Auto-Pause (früher zählt), sonst `undefined` */
+export function holdAt(t: Parameters<typeof standOf>[0] & { pausedAt?: number }, now = Date.now()): number | undefined {
+  return stillAt(standOf(t), t.pausedAt ?? now) ?? t.pausedAt;
+}
 const STAND_KMH = { bike: 3, foot: 1 };
 const meters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
   const R = 6371000, r = Math.PI / 180;

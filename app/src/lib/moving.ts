@@ -12,6 +12,12 @@ export const PAUSE_GAP = 15_000;
  * man steht, die Bewegungszeit steht bereits (`liveMoving`). Anzeige erklärt das nur; Weiterlaufen hebt es mit dem nächsten Punkt auf.
  */
 export const autoPaused = (last: number | null | undefined, now: number) => last != null && now - last > PAUSE_GAP;
+/** Ab diesem GPS-Tempo (m/s) fährt/geht man sicher – darunter meldet GPS auch im Stand etwas. */
+const SURE_GO = 0.8;
+/** Meldet das Handy klar Tempo? Gilt auch bei Messungen, die für einen Punkt zu ungenau sind (Nutzer 24.12.: beim Radfahren stand die Figur). */
+export const surelyMoving = (speed: number | null | undefined, sport?: string) => speed != null && speed >= Math.max(SURE_GO, restSpeed(sport));
+/** Zuletzt in Bewegung: letzter Punkt oder später gemeldetes Tempo (`moveAt`). */
+export const lastMove = (point: number | null | undefined, moveAt?: number) => (point == null ? null : Math.max(point, moveAt ?? 0));
 /** Langsamstes Tempo, das noch als Bewegung zählt (m/s, ≈ 0,9 km/h). */
 export const MIN_SPEED = 0.25;
 /** Tempo über einem GPS-Sprung zählt nicht als Bezug (m/s). */

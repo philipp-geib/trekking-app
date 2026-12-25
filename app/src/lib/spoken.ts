@@ -80,6 +80,10 @@ export const sayClimbTop = (rest: number): Spoken =>
 export const sayShortcut = (skipped: number): Spoken =>
   both((en) => (en ? `Shortcut. ${spokenDist(skipped, en)} of the tour skipped.` : `Abgekürzt. ${spokenDist(skipped, en, false)} der Tour ausgelassen.`));
 
+/** Geplante Tour führt mehrmals durchs Ziel (Acht): beim Durchfahren */
+export const sayMore = (left: number): Spoken =>
+  both((en) => (en ? `${spokenDist(left, en)} to go.` : `Noch ${spokenDist(left, en, false)} bis zum Ziel.`));
+
 /** Tour verlassen (Titel aus alertText, englisch übersetzt mitgegeben) */
 export const sayOff = (title: Spoken, dist: number): Spoken =>
   both((en) => (en ? `${title.en}. ${spokenDist(dist, en)} off the tour.` : `${title.de}. ${spokenDist(dist, en, false)} neben der Tour.`));
@@ -116,6 +120,28 @@ export const sayKm = (km: number, lastMs: number, avgMs: number): Spoken =>
     const last = en ? ` Last kilometre ${spokenPace(lastMs, en)}.` : ` Letzter Kilometer ${spokenPace(lastMs, en)}.`;
     const avg = km > 1 && avgMs > 0 && avgMs < 3600000 ? (en ? ` Average ${spokenPace(avgMs, en)}.` : ` Schnitt ${spokenPace(avgMs, en)}.`) : '';
     return head + last + avg;
+  });
+
+const unit = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Rundenzeit gesprochen: „2 Minuten 41“, „48 Sekunden“, „1 Stunde 12 Minuten“ */
+function spokenLap(sec: number, en: boolean): string {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const min = en ? unit(m, 'minute', 'minutes') : unit(m, 'Minute', 'Minuten');
+  if (h) return `${en ? unit(h, 'hour', 'hours') : unit(h, 'Stunde', 'Stunden')}${m ? ` ${min}` : ''}`;
+  if (!m) return en ? unit(s, 'second', 'seconds') : unit(s, 'Sekunde', 'Sekunden');
+  return s ? `${min} ${s}` : min;
+}
+
+/** Runde fertig (Nutzer 25.12.): „Runde 3: 2 Minuten 41. 5 Sekunden schneller als die vorherige.“; `faster` in s (negativ = langsamer, null = erste) */
+export const sayLap = (n: number, sec: number, faster: number | null, best: boolean): Spoken =>
+  both((en) => {
+    const head = en ? `Lap ${n}: ${spokenLap(sec, en)}.` : `Runde ${n}: ${spokenLap(sec, en)}.`;
+    if (faster == null) return head;
+    const top = best ? (en ? ' Fastest lap.' : ' Schnellste Runde.') : '';
+    if (!faster) return `${head}${top}${en ? ' Same as the previous one.' : ' Gleich schnell wie die vorherige.'}`;
+    const d = spokenLap(Math.abs(faster), en);
+    const word = en ? (faster > 0 ? 'faster' : 'slower') : faster > 0 ? 'schneller' : 'langsamer';
+    return `${head}${top} ${d} ${word} ${en ? 'than the previous one.' : 'als die vorherige.'}`;
   });
 
 export const SAY = {

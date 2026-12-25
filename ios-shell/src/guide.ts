@@ -5,9 +5,12 @@ import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { matchRoute, type LatLng } from '../../app/src/lib/geo';
 import { findBends, nextGuide, sampleRoute, type Bend, type Guide, type Samples } from '../../app/src/lib/turns';
-import { arriveStep, newGate, type ArriveGate } from '../../app/src/lib/arriveGate';
+import { arriveStep, gateFor, lastPass, newGate, passAlong, type ArriveGate } from '../../app/src/lib/arriveGate';
+import { sayMore } from '../../app/src/lib/spoken';
 import { isFoot, type Sport } from '../../app/src/lib/sport';
+import { isShortLap } from '../../app/src/lib/lapRules';
 import { activityGuide, activityOff, activityStop, activityTour } from './activity';
+import { lapFix, lapGoalOn, lapping } from './laps';
 import type { Loc } from './location';
 
 export type NavMsg = {
@@ -28,7 +31,7 @@ export type NavMsg = {
   route?: { id: string; points: [number, number][]; cumulative: number[]; length: number } | null;
 };
 
-type Nav = { id: string; points: LatLng[]; cumulative: number[]; length: number; samples: Samples; bends: Bend[]; voice: boolean; en: boolean; fast: boolean; radius: number; gate: ArriveGate };
+type Nav = { id: string; points: LatLng[]; cumulative: number[]; length: number; samples: Samples; bends: Bend[]; voice: boolean; en: boolean; fast: boolean; radius: number; /** Anfahrt zum Start: Ziel zählt noch nicht */ approach: boolean; gate: ArriveGate; /** kurze Runde: Rundenzeit statt „Ziel erreicht“ */ short: boolean };
 
 let voiceId: string | undefined;
 
@@ -72,7 +75,9 @@ export function setNav(m: NavMsg) {
     id: m.route.id, points, cumulative: m.route.cumulative, length: m.route.length, samples, bends: findBends(samples), voice: m.voice !== false, en: m.lang === 'en', fast: FAST.includes(m.sport ?? ''),
     // Ankunft wie in der App (lib/arriveGate): Radius 40 m zu Fuß, sonst 80 m
     radius: isFoot((m.sport ?? 'wandern') as Sport) ? 40 : 80,
-    gate: newGate(m.route.id, m.startedAt ?? Date.now()),
+    gate: newGate(m.route.id, m.startedAt ?? Date.now(), m.route.length),
+    approach: false,
+    short: isShortLap({ points, length: m.route.length }, m.sport as Sport | undefined),
   };
   said.clear();
   off = false;
@@ -168,6 +173,13 @@ function phrase(g: Guide, en: boolean): string {
   }
 }
 
+/** Stand der Ankunft aus der Seite (überlebt dort auch einen Neustart); älter als der hier weitergezählte = behalten */
+export function setGate(g: ArriveGate | null | undefined, approach: boolean) {
+  if (!nav) return;
+  if (g && g.routeId === nav.id && (g.last?.time ?? 0) >= (nav.gate.last?.time ?? 0)) nav.gate = gateFor(g, nav, g.startedAt);
+  nav.approach = approach;
+}
+
 /** Neuer Standort. `background` = Bildschirm aus bzw. App nicht offen → selbst ansagen. */
 export function guideStep(l: Loc, background: boolean) {
   const n = nav;
@@ -179,8 +191,26 @@ export function guideStep(l: Loc, background: boolean) {
   const m = matchRoute(pos, n.points, n.cumulative, lastAlong ?? 0);
   if (!m) return;
   lastAlong = m.along;
-  n.gate = arriveStep(n.gate, { ...pos, time: l.timestamp, accuracy: l.coords.accuracy }, n, m.along, m.distance, n.radius);
+  if (n.approach && m.distance <= 50 && m.along <= 500) n.approach = false;
+  const was = n.gate;
+  if (!n.approach) n.gate = arriveStep(was, { ...pos, time: l.timestamp, accuracy: l.coords.accuracy }, n, m.along, m.distance, n.radius);
   const en = n.en;
+  if (n.gate.arrived && !was.arrived) m.along = lastAlong = n.length;
+  else if (n.gate.passes > was.passes) {
+    // Acht: durchs Ziel, aber noch nicht fertig (wie lib/tracking)
+    m.along = lastAlong = passAlong(n.gate, n, n.radius, m.along);
+    const more = sayMore(n.length - m.along);
+    if (speak && !n.short && !lapping() && !lapGoalOn()) say(en ? more.en : more.de, en);
+  }
+  // Runden: Zeit ansagen, danach die Tour von vorn führen (sonst hinge die Stelle am Ziel fest)
+  const lap = lapFix(l, n, m.along, m.distance, lastPass(n.gate, n, n.radius));
+  if (lap?.say && background) say(lap.say, lap.en);
+  if (lap?.restart != null) {
+    if (m.along > n.length / 2) m.along = lastAlong = lap.restart;
+    n.gate = newGate(n.id, n.gate.startedAt, n.length);
+    if (!n.short) said.clear();
+  }
+  const noFinish = n.short || lapping() || lapGoalOn();
   const once = (key: string, text: string) => {
     if (said.has(key)) return;
     said.add(key);
@@ -202,9 +232,10 @@ export function guideStep(l: Loc, background: boolean) {
 
   const g = nextGuide(n.samples, n.bends, [], m.along, n.length);
   const far = n.fast ? 300 : 120, near = n.fast ? 60 : 25;
-  activityGuide(g, phrase(g, en), m.along, n.length, near, en, n.gate.arrived);
+  activityGuide(g, phrase(g, en), m.along, n.length, near, en, n.gate.arrived && !noFinish);
   const key = `${n.id}:${Math.round(g.along)}`;
   if (g.kind === 'finish') {
+    if (noFinish) return;
     if (n.gate.arrived) once(`${key}:ziel`, en ? 'You have reached your destination.' : 'Du hast dein Ziel erreicht.');
     else if (g.dist <= far && g.dist > near * 2) once(`${key}:far`, en ? `In ${meters(g.dist, en)} you reach your destination.` : `In ${meters(g.dist, en)} erreichst du dein Ziel.`);
   } else if (g.kind !== 'straight') {
