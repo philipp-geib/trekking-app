@@ -13,6 +13,8 @@
 // groupLive: App schickt die Position der Gruppentour bei gesperrtem Bildschirm selbst ({type:'groupLive', url, anon, key, group}, src/groupLive.ts).
 // baro (buildNumber 14 / versionCode 12): Standorte einer Tour tragen coords.pressure (hPa, src/baro.ts) → Höhenmeter wie Strava.
 // inbox (version 6, versionCode 15 / buildNumber 18): {type:'note', id, title, body, url} = Mitteilung, {type:'badge', n} = Zahl am App-Symbol (modules/inbox-note).
+// along (nächster Bau 27/23): Hülle übernimmt die Stelle der Seite auf der Tour (nav `route.along`, km `along`; src/guide.ts).
+// cover (Bau 27/23): {type:'cover', key, night, data} = Startbild fürs nächste Öffnen, {type:'painted'} = Startbild der Seite steht (src/cover.tsx).
 // insets: Ränder in CSS-Pixeln (Android zeichnet randlos, die WebView meldet sie aber nicht über env(safe-area-inset-*)).
 // ble (versionCode 21, nur Android): {type:'ble', op, …} → window.__trekkingBle({ev, …}) – Wattmesser/Pulsgurt/Uhr (src/ble.ts); Standorte tragen coords.hr / coords.pw.
 // health (versionCode 20, nur Android): {type:'health', op, id, …} → window.__trekkingHealth(id, Ergebnis) – Health Connect lesen (src/health.ts).
@@ -21,7 +23,7 @@
 // für Chrome, Aufzeichnung brach ab). Deshalb legt app/public/index.html dieselbe Brücke selbst an, wenn sie fehlt (rescue: true); Änderungen am
 // Standort-Teil hier auch dort nachziehen (app/src/lib/__tests__/shellRescue.test.ts vergleicht beide).
 export const bridge = (platform: string, insets: { top: number; bottom: number }, build = 0, selfUpdate = false, health = false, ble = false) => `(function () {
-  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, workout: true, sessionGuide: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, health: ${health}, ble: ${ble}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
+  var info = { version: 6, inbox: true, settings: true, baro: true, ensure: true, groupLive: true, speech: true, workout: true, sessionGuide: true, along: true, cover: true, photos: true, wake: true, files: true, share: true, theme: true, selfUpdate: ${selfUpdate}, health: ${health}, ble: ${ble}, accuracy: ${platform === 'android'}, icons: ${platform === 'ios'}, renew: ${platform === 'ios'}, mic: ${platform === 'ios'}, build: ${build}, platform: ${JSON.stringify(platform)}, insets: ${JSON.stringify(insets)} };
   if (window.TREKKING_SHELL) {
     // Seite hat die Brücke schon selbst angelegt (app/public/index.html) → nur die Angaben dieser App nachtragen
     if (window.TREKKING_SHELL.rescue) { for (var k in info) window.TREKKING_SHELL[k] = info[k]; try { localStorage.setItem('trekking:shell', JSON.stringify(info)); } catch (e) {} }

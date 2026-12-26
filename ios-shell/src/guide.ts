@@ -1,15 +1,16 @@
 // Sprachansagen bei gesperrtem Bildschirm: dieselbe Rechnung wie die Web-App (app/src/lib/turns.ts, ohne Kartenwege =
-// Knicke ≥ 55°), dazu „Tour verlassen“/„zurück“ und Ziel. Im Vordergrund sagt die Web-App an (über sayFromPage, gleiche Stimme) – hier nur im Hintergrund.
+// Knicke ≥ 55°), dazu „Tour verlassen“/„zurück“ und Ziel. Neben der Tour rechnet lib/navigation `step` mit den Einstellungen der App – gesperrt gilt dasselbe wie offen. Im Vordergrund sagt die Web-App an (über sayFromPage, gleiche Stimme) – hier nur im Hintergrund.
 // Dieselbe Rechnung füllt die Live-Aktivität auf dem Sperrbildschirm (src/activity.ts, nur iPhone), auch ohne Ansagen.
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
-import { matchRoute, type LatLng } from '../../app/src/lib/geo';
+import { distance, type LatLng } from '../../app/src/lib/geo';
+import { initialNav, OFF_SHOW, step, type HintSettings, type NavState } from '../../app/src/lib/navigation';
 import { findBends, nextGuide, sampleRoute, type Bend, type Guide, type Samples } from '../../app/src/lib/turns';
-import { arriveStep, gateFor, lastPass, newGate, passAlong, type ArriveGate } from '../../app/src/lib/arriveGate';
-import { sayMore } from '../../app/src/lib/spoken';
+import { arriveStep, gateFor, lastPass, newGate, passAlong, ROUND_AT, type ArriveGate } from '../../app/src/lib/arriveGate';
+import { OFF_TITLE, SAY, sayMore, sayOff } from '../../app/src/lib/spoken';
 import { isFoot, type Sport } from '../../app/src/lib/sport';
 import { isShortLap } from '../../app/src/lib/lapRules';
-import { activityGuide, activityOff, activityStop, activityTour } from './activity';
+import { activityFree, activityGuide, activityOff, activityPlus, activityStop, activityTour } from './activity';
 import { lapFix, lapGoalOn, lapping } from './laps';
 import type { Loc } from './location';
 
@@ -28,29 +29,42 @@ export type NavMsg = {
   pausedAt?: number | null;
   /** in der App gewählte Farbe (Live-Aktivität / Android-Mitteilung) */
   color?: string;
-  route?: { id: string; points: [number, number][]; cumulative: number[]; length: number } | null;
+  route?: { id: string; points: [number, number][]; cumulative: number[]; length: number; /** Stelle der Seite auf der Tour (m) */ along?: number | null; /** vor dem Neulegen des Wegs schon gegangen (m) */ plus?: number } | null;
+  /** Warnung „Tour verlassen“ wie in der App eingestellt (null = aus, fehlt = alte Seite); `say` = Ansagen an */
+  warn?: (HintSettings & { say: boolean }) | null;
 };
 
-type Nav = { id: string; points: LatLng[]; cumulative: number[]; length: number; samples: Samples; bends: Bend[]; voice: boolean; en: boolean; fast: boolean; radius: number; /** Anfahrt zum Start: Ziel zählt noch nicht */ approach: boolean; gate: ArriveGate; /** kurze Runde: Rundenzeit statt „Ziel erreicht“ */ short: boolean };
+/** Voreinstellung der App (lib/types `defaultSettings`) – für eine Seite, die ihre Einstellungen noch nicht mitschickt */
+const WARN: HintSettings = { tolerance: 300, edge: false, off: true, far: true, reminderMinutes: 5 };
+let warn: NavMsg['warn'];
+
+/** Stelle auf der Tour `m` (m) bei der Messung `t`; `plus` = vor dem Neulegen des Wegs schon gegangen (m) */
+export type AlongMsg = { id: string; m: number; t: number; plus?: number };
+
+type Nav = { id: string; points: LatLng[]; cumulative: number[]; length: number; samples: Samples; bends: Bend[]; voice: boolean; en: boolean; fast: boolean; radius: number; /** von A nach B: nach dem Ziel wird nicht mehr geführt (lib/arrival `guideDone`) */ oneWay: boolean; gate: ArriveGate; /** kurze Runde: Rundenzeit statt „Ziel erreicht“ */ short: boolean };
 
 let voiceId: string | undefined;
 
 const FAST = ['rad', 'mtb', 'rennrad', 'ski', 'telemark'];
 let nav: Nav | null = null;
 const said = new Set<string>();
-let off = false;
-let lastAlong: number | undefined;
+/** Stelle, Abstand, Anfahrt zum Start und Warnstufe – derselbe Stand wie `nav` in der App */
+let at: NavState = initialNav;
+/** Zeit der letzten Messung hier */
+let lastTime = 0;
 
-/** Strecke auf der Tour (m) für die Gruppentour im Hintergrund (src/groupLive.ts) – nur, wenn gerade diese Tour geführt wird */
-export const guideAlong = (routeId: string) => (nav?.id === routeId ? lastAlong ?? null : null);
-/** Stelle auf der Tour für die Ansagen der Einheit (src/workout.ts): nur auf der Tour, sonst null */
-export const guideOn = (routeId: string) => (nav?.id === routeId && !off ? lastAlong ?? null : null);
+/** Strecke auf der Tour (m) für die Gruppentour im Hintergrund (src/groupLive.ts) – nur, wenn gerade diese Tour geführt wird. Die Gruppe kennt nur die Tour,
+ *  geführt wird eine Etappe davon („<Tour>#0“) – bis Bau 26/22 passte das nie, die Strecke der anderen blieb gesperrt stehen. */
+export const guideAlong = (routeId: string) => (nav && (nav.id === routeId || nav.id.startsWith(`${routeId}#`)) ? at.along ?? null : null);
+/** Stelle auf der Tour für die Ansagen der Einheit (src/workout.ts): wie in der App (hooks/useSessionCoach) nicht weit abseits, sonst null */
+export const guideOn = (routeId: string) => (nav?.id === routeId && at.status !== 'far' ? at.along ?? null : null);
 let saidAt = 0;
 /** wann die Hülle zuletzt etwas angesagt hat (ms) – der Coach hält Abstand zum Abbiegen */
 export const lastSaidAt = () => saidAt;
 
 export function setNav(m: NavMsg) {
   voiceId = m.voiceId;
+  warn = m.warn;
   if (!m.on) {
     nav = null;
     activityStop();
@@ -67,6 +81,7 @@ export function setNav(m: NavMsg) {
     nav.voice = m.voice !== false;
     nav.en = m.lang === 'en';
     nav.fast = FAST.includes(m.sport ?? '');
+    if (m.route.plus != null) activityPlus(m.route.plus);
     return;
   }
   const points = m.route.points.map(([lat, lng]) => ({ lat, lng }));
@@ -76,13 +91,16 @@ export function setNav(m: NavMsg) {
     // Ankunft wie in der App (lib/arriveGate): Radius 40 m zu Fuß, sonst 80 m
     radius: isFoot((m.sport ?? 'wandern') as Sport) ? 40 : 80,
     gate: newGate(m.route.id, m.startedAt ?? Date.now(), m.route.length),
-    approach: false,
+    oneWay: distance(points[0], points[points.length - 1]) > ROUND_AT,
     short: isShortLap({ points, length: m.route.length }, m.sport as Sport | undefined),
   };
   said.clear();
-  off = false;
-  lastAlong = undefined;
-  activityGuide(nextGuide(samples, nav.bends, [], 0, nav.length), '', 0, nav.length, 0, nav.en, false);
+  activityPlus(m.route.plus ?? 0);
+  // mitten auf der Tour (Punkt eingebaut, App neu gestartet): dort weiter, nicht vom Start aus suchen (Hin- und Rückweg auf demselben Pfad)
+  const along = m.route.along ?? 0;
+  at = along ? { ...initialNav, along } : initialNav;
+  const g = nextGuide(samples, nav.bends, [], along, nav.length);
+  activityGuide(g, phrase(g, nav.en), along, nav.length, 0, nav.en, false);
   audio();
 }
 
@@ -177,7 +195,14 @@ function phrase(g: Guide, en: boolean): string {
 export function setGate(g: ArriveGate | null | undefined, approach: boolean) {
   if (!nav) return;
   if (g && g.routeId === nav.id && (g.last?.time ?? 0) >= (nav.gate.last?.time ?? 0)) nav.gate = gateFor(g, nav, g.startedAt);
-  nav.approach = approach;
+  if (!!at.approach !== approach) at = { ...at, approach: approach || undefined, approachOn: undefined, ...(approach ? {} : { status: 'on' as const, outsideCount: 0 }) };
+}
+
+/** Stelle der Seite auf der Tour: sie erkennt mehr (umgedreht auf gemeinsamem Hin-/Rückweg, abgekürzt) – gilt, solange hier nichts Neueres gezählt ist */
+export function setAlong(a: AlongMsg | null | undefined) {
+  if (nav && a?.id === nav.id) activityPlus(a.plus ?? 0);
+  // weiteste Stelle (Gehrichtung auf gemeinsamem Hin-/Rückweg) bleibt, solange beide dasselbe zählen
+  if (nav && a && a.id === nav.id && a.t >= lastTime && a.m !== at.along) at = { ...at, along: a.m, peak: a.m };
 }
 
 /** Neuer Standort. `background` = Bildschirm aus bzw. App nicht offen → selbst ansagen. */
@@ -186,27 +211,42 @@ export function guideStep(l: Loc, background: boolean) {
   if (!n) return;
   const speak = background && n.voice;
   const pos = { lat: l.coords.latitude, lng: l.coords.longitude };
-  // ohne bisherige Stelle ab dem Start suchen (wie lib/navigation step): bei Runden liegt das Ende am Start – sonst stand die
-  // Live-Aktivität nach 1 s auf „Ziel erreicht“, 0 m (Nutzer 16.12.)
-  const m = matchRoute(pos, n.points, n.cumulative, lastAlong ?? 0);
-  if (!m) return;
-  lastAlong = m.along;
-  if (n.approach && m.distance <= 50 && m.along <= 500) n.approach = false;
-  const was = n.gate;
-  if (!n.approach) n.gate = arriveStep(was, { ...pos, time: l.timestamp, accuracy: l.coords.accuracy }, n, m.along, m.distance, n.radius);
   const en = n.en;
-  if (n.gate.arrived && !was.arrived) m.along = lastAlong = n.length;
+  lastTime = l.timestamp;
+  // von A nach B angekommen und weiter unterwegs: wie in der App keine Führung, kein „neben der Tour“ mehr
+  if (n.oneWay && n.gate.arrived) {
+    at = { status: 'on', along: n.length, outsideCount: 0 };
+    if (distance(pos, n.points[n.points.length - 1]) > OFF_SHOW) activityFree();
+    return;
+  }
+  // ohne bisherige Stelle ab dem Start suchen (lib/navigation step): bei Runden liegt das Ende am Start – sonst stand die
+  // Live-Aktivität nach 1 s auf „Ziel erreicht“, 0 m (Nutzer 16.12.)
+  const r = step(at, { ...pos, accuracy: l.coords.accuracy, time: l.timestamp }, n, warn ?? WARN);
+  if (!r.match) return;
+  at = r.state;
+  const off = at.distance ?? 0;
+  // Warnung nur, wenn sie in der App an ist – mit deren Abstand, Texten und Erinnerung
+  if (warn !== null && background && (warn ? warn.say : n.voice))
+    for (const a of r.alerts) {
+      const t = a === 'back' ? SAY.back : sayOff(OFF_TITLE[a], off);
+      say(en ? t.en : t.de, en);
+    }
+  const move = (along: number) => void (at = { ...at, along, peak: along });
+  const was = n.gate;
+  if (!at.approach) n.gate = arriveStep(was, { ...pos, time: l.timestamp, accuracy: l.coords.accuracy }, n, at.along ?? 0, off, n.radius);
+  if (n.gate.arrived && !was.arrived) move(n.length);
   else if (n.gate.passes > was.passes) {
     // Acht: durchs Ziel, aber noch nicht fertig (wie lib/tracking)
-    m.along = lastAlong = passAlong(n.gate, n, n.radius, m.along);
-    const more = sayMore(n.length - m.along);
+    const along = passAlong(n.gate, n, n.radius, at.along ?? 0);
+    move(along);
+    const more = sayMore(n.length - along);
     if (speak && !n.short && !lapping() && !lapGoalOn()) say(en ? more.en : more.de, en);
   }
   // Runden: Zeit ansagen, danach die Tour von vorn führen (sonst hinge die Stelle am Ziel fest)
-  const lap = lapFix(l, n, m.along, m.distance, lastPass(n.gate, n, n.radius));
+  const lap = lapFix(l, n, at.along ?? 0, off, lastPass(n.gate, n, n.radius));
   if (lap?.say && background) say(lap.say, lap.en);
   if (lap?.restart != null) {
-    if (m.along > n.length / 2) m.along = lastAlong = lap.restart;
+    if ((at.along ?? 0) > n.length / 2) move(lap.restart);
     n.gate = newGate(n.id, n.gate.startedAt, n.length);
     if (!n.short) said.clear();
   }
@@ -217,22 +257,14 @@ export function guideStep(l: Loc, background: boolean) {
     if (speak) say(text, en);
   };
 
-  // Tour verlassen / zurück (mit Abstand dazwischen, damit es nicht hin und her springt)
-  if (!off && m.distance > 60 && (l.coords.accuracy ?? 0) < 50) {
-    off = true;
-    activityOff(m.distance, m.along, n.length, en);
-    if (speak) say(en ? `You have left the tour. ${meters(m.distance, en)} away.` : `Du hast die Tour verlassen. ${meters(m.distance, en)} daneben.`.replace('Metern daneben', 'Meter daneben').replace('Kilometern daneben', 'Kilometer daneben'), en);
-    return;
-  }
-  if (off && m.distance < 30) {
-    off = false;
-    if (speak) say(en ? 'Back on the tour.' : 'Zurück auf der Tour.', en);
-  }
-  if (off) return activityOff(m.distance, m.along, n.length, en);
+  // abseits zeigen und Abbiegungen auslassen wie der Chip oben in der App (weit weg gestartet: Weg zum Start)
+  const along = at.along ?? 0;
+  const here = n.gate.arrived && !was.arrived; // Zielkreis (Rad 80 m) reicht weiter als OFF_SHOW
+  if (off > OFF_SHOW && !here) return activityOff(off, along, n.length, en, !!at.approach);
 
-  const g = nextGuide(n.samples, n.bends, [], m.along, n.length);
+  const g = nextGuide(n.samples, n.bends, [], along, n.length);
   const far = n.fast ? 300 : 120, near = n.fast ? 60 : 25;
-  activityGuide(g, phrase(g, en), m.along, n.length, near, en, n.gate.arrived && !noFinish);
+  activityGuide(g, phrase(g, en), along, n.length, near, en, n.gate.arrived && !noFinish);
   const key = `${n.id}:${Math.round(g.along)}`;
   if (g.kind === 'finish') {
     if (noFinish) return;

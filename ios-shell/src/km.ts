@@ -5,19 +5,20 @@
 import { kmStep, type KmState } from '../../app/src/lib/kmVoice';
 import type { Sport } from '../../app/src/lib/sport';
 import { speedForFilter, trackStep, type Kf } from '../../app/src/lib/trackFilter';
-import { activityStats } from './activity';
+import { surelyMoving } from '../../app/src/lib/moving';
+import { activityMoving, activityStats } from './activity';
 import type { ArriveGate } from '../../app/src/lib/arriveGate';
-import { sayInBackground, setGate } from './guide';
+import { sayInBackground, setAlong, setGate, type AlongMsg } from './guide';
 import { clearLap, lapPause, setLap, type LapMsg } from './laps';
 import type { Loc } from './location';
 
 type Last = { lat: number; lng: number; time: number };
 type Stats = { distance: number; up: number; down: number; eleRef: number | null; speed?: number | null };
 /** `stats` fehlt bei Web-Ständen vor dem 28.11. */
-export type KmMsg = { on: boolean; en: boolean; sport: Sport; state: KmState; kf: Kf | null; last: Last; stats?: Stats; /** Rundtour: Stand der Runden (src/laps.ts) */ lap?: LapMsg | null; /** Durchgänge am Ziel */ gate?: ArriveGate | null; approach?: boolean };
+export type KmMsg = { on: boolean; en: boolean; sport: Sport; state: KmState; kf: Kf | null; last: Last; stats?: Stats; /** Rundtour: Stand der Runden (src/laps.ts) */ lap?: LapMsg | null; /** Durchgänge am Ziel */ gate?: ArriveGate | null; approach?: boolean; along?: AlongMsg | null };
 
 const ELE_THRESHOLD = 5;
-let km: (Omit<KmMsg, 'kf' | 'stats' | 'lap' | 'gate' | 'approach'> & { kf: Kf | undefined; stats: Stats | null }) | null = null;
+let km: (Omit<KmMsg, 'kf' | 'stats' | 'lap' | 'gate' | 'approach' | 'along'> & { kf: Kf | undefined; stats: Stats | null }) | null = null;
 let paused = false;
 
 /** Tour pausiert (nav-Telegramm): im Hintergrund nichts zählen – wie die Web-App */
@@ -30,6 +31,7 @@ export function kmPaused(p: boolean) {
 export function setKm(m: KmMsg) {
   setLap(m?.lap);
   if (m && 'gate' in m) setGate(m.gate, !!m.approach);
+  setAlong(m?.along);
   if (!m?.state || !m.last) return;
   if (km && km.last.time > m.last.time) return;
   km = { ...m, kf: m.kf ?? undefined, stats: m.stats ? { ...m.stats } : null };
@@ -48,9 +50,11 @@ export function kmBackground(l: Loc) {
   if (!k || paused || l.timestamp <= k.last.time) return;
   const fix = { lat: l.coords.latitude, lng: l.coords.longitude, time: l.timestamp, accuracy: l.coords.accuracy, speed: speedForFilter(l.coords.speed, null), heading: l.coords.heading };
   const st = trackStep(k.kf, k.last, fix, k.sport);
-  if (!st) return;
-  k.kf = st.kf;
-  if (!st.at) return;
+  if (st) k.kf = st.kf;
+  if (!st?.at) {
+    if (k.stats && surelyMoving(fix.speed, k.sport)) activityMoving(fix.time, fix.speed!);
+    return;
+  }
   const point = { lat: st.at.lat, lng: st.at.lng, time: l.timestamp };
   const dt = (l.timestamp - k.last.time) / 1000;
   const speed = l.coords.speed != null && l.coords.speed >= 0 ? l.coords.speed : dt > 0 ? st.moved / dt : null;

@@ -22,6 +22,7 @@ import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg }
 import { clearGroupLive, setGroupLive } from './src/groupLive';
 import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { clearWorkout, setWorkout, workoutPaused, type WorkoutMsg } from './src/workout';
+import { Cover, saveCover, startCover } from './src/cover';
 import { savePhoto } from './src/photos';
 import { inboxBadge, inboxNote } from './src/inbox';
 import { shareFile, shareText } from './src/files';
@@ -82,6 +83,8 @@ function setScheme(s: unknown) {
   if (s !== look.scheme) saveLook({ scheme: s });
 }
 const ANDROID = Platform.OS === 'android';
+/** Startbild, bis die Seite ihr eigenes zeigt (src/cover.tsx) */
+const COVER = startCover(look.scheme === 'auto', Appearance.getColorScheme() === 'dark', look.bg);
 
 /** Ränder (Statusleiste, Gestenleiste) in dp = CSS-Pixel der WebView */
 function insets() {
@@ -206,8 +209,10 @@ function Shell() {
     }, 5000);
     inject(`window.ReactNativeWebView && window.ReactNativeWebView.postMessage('{"type":"pong"}')`);
   }, [inject]);
+  const [covered, setCovered] = useState(true);
   const reload = useCallback(() => {
     ready.current = false;
+    setCovered(true);
     web.current?.reload();
   }, []);
 
@@ -351,6 +356,7 @@ function Shell() {
           break;
         case 'ready':
           ready.current = true;
+          setCovered(false);
           acks.current = m.ack === true;
           if (lastLoc.current && Date.now() - lastLoc.current.timestamp < 60_000) sendGeo(lastLoc.current);
           flush();
@@ -412,6 +418,13 @@ function Shell() {
               .catch(() => false)
               .then((ok) => inject(`window.__trekkingPhotoSaved && window.__trekkingPhotoSaved(${JSON.stringify(id)}, ${ok})`));
           }
+          break;
+        case 'painted':
+          // Startbild der Seite ist gezeichnet → das der App weg (gleiches Bild, kein Sprung)
+          setCovered(false);
+          break;
+        case 'cover':
+          saveCover(m);
           break;
         case 'look':
           if (typeof m.bg === 'string') saveBg(m.bg);
@@ -497,7 +510,12 @@ function Shell() {
       </View>
     );
 
-  if (start == null) return <View style={[styles.fill, { backgroundColor: savedBg }]} />;
+  if (start == null)
+    return (
+      <View style={[styles.fill, { backgroundColor: savedBg }]}>
+        <Cover source={COVER} color={savedBg} />
+      </View>
+    );
 
   return (
     <KeyboardAvoidingView style={[styles.fill, { backgroundColor: savedBg }]} behavior={ANDROID ? 'height' : undefined} enabled={ANDROID}>
@@ -520,6 +538,8 @@ function Shell() {
         // iOS 26: Schleier unter der Statusleiste aus (Seite zeichnet bis an den Rand, Nutzer 30.11.)
         onLoadEnd={() => {
           hideEdgeEffects();
+          // falls die Seite sich nicht meldet (ältere Fassung im Speicher)
+          setTimeout(() => setCovered(false), 400);
           // Android: Einspritzen bei onPageStarted kann verloren gehen (Neuladen nach beendetem Web-Prozess) → hier nochmal; die Brücke
           // legt sich nur einmal an bzw. trägt bei der Ersatz-Brücke der Seite (index.html) die Angaben dieser App nach
           if (ANDROID) web.current?.injectJavaScript(BRIDGE);
@@ -572,6 +592,7 @@ function Shell() {
         androidLayerType="hardware"
         thirdPartyCookiesEnabled
       />
+      {covered && <Cover source={COVER} color={savedBg} />}
     </KeyboardAvoidingView>
   );
 }

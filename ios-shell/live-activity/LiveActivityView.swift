@@ -1,5 +1,5 @@
 // TREKKING: ersetzt die Datei aus expo-live-activity (plugins/withLiveActivityView.js).
-// Sperrbildschirm: TREKKING (+ „Pausiert“/„Auto-Pause“), unsere Figur + Bewegungszeit groß, darunter Tempo · Ø Tempo · Strecke (Nutzer 16.12.).
+// Sperrbildschirm: TREKKING (+ „Pausiert“; Auto-Pause ohne Wort, Nutzer 25.12.), unsere Figur + Bewegungszeit groß, darunter Tempo · Ø Tempo · Strecke (Nutzer 16.12.).
 // Die Figur ist ein Bild je Phase – iOS erlaubt hier keine Animation, die Hülle schaltet bei jeder Aktualisierung eine Phase weiter.
 // Mit geplanter Tour statt der großen Zeit der nächste Hinweis mit Pfeil (+ Figur rechts) + Fortschritt, darunter Zeit · Strecke · Noch.
 // Hintergrund = in der App gewählte Farbe (Feld `c`), Figur/Icon weiß – keine Apple-Symbole (Nutzer 28.11.: MTB sah aus wie Rennrad).
@@ -18,6 +18,8 @@ private struct TrekPayload: Decodable {
   /// Start der Aufzeichnung und ggf. Pause (ms seit 1970)
   let t: Double?
   let z: Double?
+  /// Ende der Uhr (ms): im Stand schläft die App und kann die Auto-Pause nicht melden – iOS hält die Uhr hier selbst an (Nutzer 26.12.)
+  let e: Double?
   /// Werte unten: [Wert, Beschriftung]
   let v: [[String]]?
   /// Beschriftung der Zeit in der Werte-Zeile (nur mit Tour) und Text „Pausiert“
@@ -41,6 +43,7 @@ struct TrekInfo {
   var label = ""
   var start: Date?
   var pausedAt: Date?
+  var until: Date?
   var cells: [TrekCell] = []
   var pausedText = "Pausiert"
   var figure: String?
@@ -58,6 +61,7 @@ struct TrekInfo {
     label = p.l ?? state.title
     start = p.t.map { Date(timeIntervalSince1970: $0 / 1000) }
     pausedAt = p.z.map { Date(timeIntervalSince1970: $0 / 1000) }
+    until = p.e.map { Date(timeIntervalSince1970: $0 / 1000) }
     if let pz = p.pz { pausedText = pz }
     figure = p.fg
     icon = p.ic
@@ -77,7 +81,7 @@ struct TrekTimer: View {
     if let start = info.start, let paused = info.pausedAt {
       Text(Self.format(paused.timeIntervalSince(start)))
     } else if let start = info.start {
-      Text(timerInterval: start ... start.addingTimeInterval(7 * 24 * 3600), countsDown: false)
+      Text(timerInterval: start ... max(start, info.until ?? start.addingTimeInterval(7 * 24 * 3600)), countsDown: false)
     } else {
       Text("–")
     }
@@ -207,11 +211,11 @@ struct LiveActivityView: View {
   var body: some View {
     let info = TrekInfo(contentState)
     VStack(alignment: .leading, spacing: 8) {
-      // Kopf (Nutzer 16.12.): nur TREKKING, ohne Sportart (die zeigt die Figur); pausiert/Auto-Pause rechts als Kapsel
+      // Kopf (Nutzer 16.12.): nur TREKKING, ohne Sportart (die zeigt die Figur); von Hand pausiert rechts als Kapsel
       HStack(spacing: 8) {
         TrekBrand()
         Spacer(minLength: 8)
-        if info.pausedAt != nil {
+        if info.pausedAt != nil, !info.pausedText.isEmpty {
           Text(info.pausedText)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(info.color)

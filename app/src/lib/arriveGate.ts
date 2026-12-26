@@ -7,6 +7,9 @@
 // vorbei (Zielkreis wird kleiner als dieser Abstand), einzelner GPS-Sprung (mehrere Messungen), erste 30 s.
 import { distance, type LatLng } from './geo';
 
+/** Rundtour: Ziel nah am Start (m) – dann führt die Navigation nach dem Ziel weiter dorthin zurück (Zusatzschleife) */
+export const ROUND_AT = 200;
+
 export const ARRIVE = {
   /** nach dem Start so lange (ms) keine Ankunft */
   quietMs: 30000,

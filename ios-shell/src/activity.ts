@@ -11,7 +11,7 @@ import { TASK } from './task';
 import { MOTION } from '../../app/src/lib/sportPose';
 import type { Sport } from '../../app/src/lib/sport';
 import type { Guide } from '../../app/src/lib/turns';
-import { autoPaused, PAUSE_GAP } from '../../app/src/lib/moving';
+import { autoPaused, lastMove, pauseGap } from '../../app/src/lib/moving';
 
 const IOS = Platform.OS === 'ios';
 const ANDROID = Platform.OS === 'android';
@@ -24,13 +24,13 @@ const CONFIG: LiveActivity.LiveActivityConfig = {
 let id: string | null = null;
 let last = '';
 
-/** Kurz und gerundet – ändert sich seltener → weniger Aktualisierungen (Akku) */
+/** Kurz und gerundet – ändert sich seltener → weniger Aktualisierungen (Akku). Geschütztes Leerzeichen: „130 m“ bricht nie um (Nutzer 25.12.) */
 export function shortDistance(m: number, en: boolean) {
   if (m >= 1000) {
     const km = (Math.round(m / 100) / 10).toFixed(1);
-    return `${en ? km : km.replace('.', ',')} km`;
+    return `${en ? km : km.replace('.', ',')}\u00a0km`;
   }
-  return `${m >= 200 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10} m`;
+  return `${m >= 200 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10}\u00a0m`;
 }
 
 export function imageFor(g: Pick<Guide, 'kind' | 'side'>) {
@@ -51,7 +51,7 @@ export function imageFor(g: Pick<Guide, 'kind' | 'side'>) {
 /** color = in der App gewählte Farbe (Design) */
 type Frame = { sport: string; label: string; startedAt: number; pausedAt: number | null; en: boolean; color: string };
 /** moving = Bewegungszeit bis zum letzten Punkt (ms), last = Zeit des letzten Punkts, speed = aktuelles Tempo (m/s) – fehlen bei Web-Ständen vor dem 16.12. */
-type Stats = { distance: number; up: number; down: number; moving?: number; last?: number; speed?: number | null };
+type Stats = { distance: number; up: number; down: number; moving?: number; last?: number; speed?: number | null; /** zuletzt klar in Bewegung, auch ohne Punkt (schwaches GPS, lib/moving `lastMove`) */ moveAt?: number };
 /** chip = ganz kurz für die Statusleiste (Android 16) */
 type Hint = { title: string; image: string; progress: number; left: number; chip: string };
 
@@ -76,8 +76,8 @@ export function trackDistance(m: number, en: boolean) {
 
 const labels = (en: boolean) =>
   en
-    ? { dist: 'Distance', up: 'Ascent', down: 'Descent', time: 'Time', left: 'To go', paused: 'Paused', auto: 'Auto-pause', speed: 'Speed', avg: 'Avg speed' }
-    : { dist: 'Strecke', up: 'Aufstieg', down: 'Abstieg', time: 'Zeit', left: 'Noch', paused: 'Pausiert', auto: 'Auto-Pause', speed: 'Tempo', avg: 'Ø Tempo' };
+    ? { dist: 'Distance', up: 'Ascent', down: 'Descent', time: 'Time', left: 'To go', paused: 'Paused', speed: 'Speed', avg: 'Avg speed' }
+    : { dist: 'Strecke', up: 'Aufstieg', down: 'Abstieg', time: 'Zeit', left: 'Noch', paused: 'Pausiert', speed: 'Tempo', avg: 'Ø Tempo' };
 
 /** km/h mit einer Nachkommastelle */
 export const kmh = (ms: number | null | undefined, en: boolean) => {
@@ -87,13 +87,16 @@ export const kmh = (ms: number | null | undefined, en: boolean) => {
 };
 
 /**
- * Zeit wie in der App = Bewegungszeit (Nutzer 16.12., wie Strava): Start so gelegt, dass iOS ab dem letzten Punkt weiterzählt; seit `PAUSE_GAP`
+ * Zeit wie in der App = Bewegungszeit (Nutzer 16.12., wie Strava): Start so gelegt, dass iOS ab dem letzten Punkt weiterzählt; seit `pauseGap`
  * kein Punkt (man steht) = Auto-Pause, Zeit steht. Ohne Bewegungszeit (alte Web-App) wie früher die Zeit seit dem Start.
  */
-export function timing(f: Frame, st: Stats, now: number): Frame & { auto: boolean } {
+export function timing(f: Frame, st: Stats, now: number): Frame & { auto: boolean; /** Uhr bleibt hier von selbst stehen */ until?: number } {
+  // noch kein Punkt: 0:00:00 wie in der App, nicht die Zeit seit dem Antippen (Nutzer 26.12.: oben 0:02:45, in der App 0:00:35)
+  if (st.moving == null && !st.distance) return { ...f, pausedAt: f.startedAt, auto: !f.pausedAt };
   if (st.moving == null || st.last == null) return { ...f, auto: false };
-  const auto = !f.pausedAt && autoPaused(st.last, now);
-  return { ...f, startedAt: st.last - st.moving, pausedAt: f.pausedAt || auto ? st.last : null, auto };
+  const move = lastMove(st.last, st.moveAt)!;
+  const auto = !f.pausedAt && autoPaused(move, now, f.sport);
+  return { ...f, startedAt: st.last - st.moving, pausedAt: f.pausedAt ? st.last : auto ? move : null, auto, until: move + pauseGap(f.sport) };
 }
 
 const clock = (ms: number) => {
@@ -105,15 +108,16 @@ const clock = (ms: number) => {
 export function noteContent(f0: Frame, st: Stats, h: Hint | null, frame = 0, now = Date.now()): LiveNote {
   const f = timing(f0, st, now);
   const en = f.en, L = labels(en);
-  const pausedLabel = f.auto ? L.auto : L.paused;
+  // Auto-Pause ohne Wort (Nutzer 25.12.): Zeit und Figur stehen, das reicht – nur die Pause von Hand steht da
+  const label = f.pausedAt && !f.auto ? `${f.label} · ${L.paused}` : f.label;
   const dist = trackDistance(st.distance, en);
   const base = { task: TASK, startedAt: f.startedAt, pausedAt: f.pausedAt, color: f.color };
   const stopped = f.pausedAt ? `${clock(f.pausedAt - f.startedAt)} · ` : '';
   if (h)
-    return { ...base, title: h.title, text: `${stopped}${dist} · ${en ? `${shortDistance(h.left, en)} to go` : `noch ${shortDistance(h.left, en)}`}`, sub: f.pausedAt ? `${f.label} · ${pausedLabel}` : f.label, image: `arr_${h.image.replace(/-/g, '_')}`, progress: h.progress, chip: h.chip };
+    return { ...base, title: h.title, text: `${stopped}${dist} · ${en ? `${shortDistance(h.left, en)} to go` : `noch ${shortDistance(h.left, en)}`}`, sub: label, image: `arr_${h.image.replace(/-/g, '_')}`, progress: h.progress, chip: h.chip };
   return {
     ...base,
-    title: f.pausedAt ? `${f.label} · ${pausedLabel}` : f.label,
+    title: label,
     text: st.moving == null ? `${stopped}${dist} · ↑ ${meters(st.up, en)} · ↓ ${meters(st.down, en)}` : `${stopped}${values(f, st).map((v) => v[0]).join(' · ')}`,
     image: figureName(f.sport, f.pausedAt ? 0 : frame).replace(/-/g, '_'),
     progress: null,
@@ -134,7 +138,7 @@ export function activityState(f0: Frame, st: Stats, h: Hint | null, frame = 0, n
   const f = timing(f0, st, now);
   const en = f.en, L = labels(en);
   const v = h ? [[trackDistance(st.distance, en), L.dist], [shortDistance(h.left, en), L.left]] : values(f, st);
-  const subtitle = JSON.stringify({ s: f.sport, l: f.label, t: f.startedAt, z: f.pausedAt, v, ...(h ? { tl: L.time } : {}), pz: f.auto ? L.auto : L.paused, fg: figureName(f.sport, f.pausedAt ? 0 : frame), ic: `ico-${motionOf(f.sport)}`, c: f.color });
+  const subtitle = JSON.stringify({ s: f.sport, l: f.label, t: f.startedAt, z: f.pausedAt, e: f.until, v, ...(h ? { tl: L.time } : {}), pz: f.auto ? '' : L.paused, fg: figureName(f.sport, f.pausedAt ? 0 : frame), ic: `ico-${motionOf(f.sport)}`, c: f.color });
   if (!h) return { title: f.label, subtitle };
   return { title: h.title, subtitle, progressBar: { progress: h.progress }, imageName: h.image, dynamicIslandImageName: h.image };
 }
@@ -143,7 +147,7 @@ export function activityState(f0: Frame, st: Stats, h: Hint | null, frame = 0, n
 const MIN_GAP = 3000;
 let lastAt = 0;
 let later: ReturnType<typeof setTimeout> | undefined;
-/** weckt nach `PAUSE_GAP` ohne neuen Punkt, damit „Auto-Pause“ erscheint und die Zeit steht */
+/** weckt nach `pauseGap` ohne neuen Punkt, damit die Zeit steht (Auto-Pause) */
 let pauseCheck: ReturnType<typeof setTimeout> | undefined;
 
 function render() {
@@ -184,15 +188,23 @@ export function activityTour(f: Frame, withRoute: boolean) {
   render();
 }
 
+/** Fährt klar, aber GPS zu ungenau für einen Punkt: Zeit läuft weiter, Tempo stimmt (wie `tour.moveAt` in der App) */
+export function activityMoving(time: number, speed: number) {
+  if (stats.last != null) activityStats({ ...stats, moveAt: time, speed });
+}
+
 /** Strecke, Auf-/Abstieg (Web-App bzw. im Hintergrund weitergezählt, src/km.ts) */
 export function activityStats(st: Stats) {
-  stats = { distance: st.distance, up: st.up, down: st.down, moving: st.moving, last: st.last, speed: st.speed };
+  stats = { distance: st.distance, up: st.up, down: st.down, moving: st.moving, last: st.last, speed: st.speed, moveAt: st.moveAt };
   if (pauseCheck) clearTimeout(pauseCheck);
-  if (st.last != null) pauseCheck = setTimeout(render, Math.max(0, st.last + PAUSE_GAP - Date.now()) + 500);
+  if (st.last != null) pauseCheck = setTimeout(render, Math.max(0, lastMove(st.last, st.moveAt)! + pauseGap(frame?.sport) - Date.now()) + 500);
   render();
 }
 
-const progressOf = (along: number, length: number) => (length > 0 ? Math.round((along / length) * 100) / 100 : 0);
+/** vor dem Neulegen des Wegs schon gegangen (m): Balken läuft nach dem Umkehren weiter wie „x von y“ in der App; „Noch“ bleibt der Rest der Linie */
+let plus = 0;
+export const activityPlus = (m: number) => void (plus = m);
+const progressOf = (along: number, length: number) => (length > 0 ? Math.round(((plus + along) / (plus + length)) * 100) / 100 : 0);
 
 /** Unterwegs auf der Tour: `text` = Hinweis wie in der Ansage („rechts abbiegen“) */
 /** `arrived`: Ankunft steht fest (lib/arriveGate) – nur dann „Ziel erreicht“, nie allein nach dem Rest */
@@ -207,11 +219,18 @@ export function activityGuide(g: Guide, text: string, along: number, length: num
   render();
 }
 
-/** Neben der Tour */
-export function activityOff(distance: number, along: number, length: number, en: boolean) {
+/** Tour geschafft, weiter unterwegs: Werte wie ohne Tour */
+export function activityFree() {
+  if (!hint) return;
+  hint = null;
+  render();
+}
+
+/** Neben der Tour; `toStart` = weit weg gestartet, erst zum Start (wie der Chip in der App) */
+export function activityOff(distance: number, along: number, length: number, en: boolean, toStart = false) {
   hint = {
-    title: en ? `Off the tour · ${shortDistance(distance, en)} away` : `Tour verlassen · ${shortDistance(distance, en)} daneben`,
-    image: 'off',
+    title: `${shortDistance(distance, en)} ${toStart ? (en ? 'to the start' : 'zum Start') : en ? 'off the tour' : 'neben der Tour'}`,
+    image: toStart ? 'finish' : 'off',
     progress: progressOf(along, length),
     left: Math.max(0, length - along),
     chip: shortDistance(distance, en),

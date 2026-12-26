@@ -8,10 +8,15 @@ import { distance } from './geo';
  */
 export const PAUSE_GAP = 15_000;
 /**
- * Auto-Pause live (Nutzer 16.12., wie Strava „Auto-pausiert“): Punkte kommen erst ab 3 m Bewegung – seit `PAUSE_GAP` kein neuer Punkt =
+ * Auto-Pause live (Nutzer 16.12., wie Strava „Auto-pausiert“): Punkte kommen erst ab 3 m Bewegung – seit `pauseGap` kein neuer Punkt =
  * man steht, die Bewegungszeit steht bereits (`liveMoving`). Anzeige erklärt das nur; Weiterlaufen hebt es mit dem nächsten Punkt auf.
  */
-export const autoPaused = (last: number | null | undefined, now: number) => last != null && now - last > PAUSE_GAP;
+export const autoPaused = (last: number | null | undefined, now: number, sport?: string) => last != null && now - last > pauseGap(sport);
+/** Sportarten im Gehtempo: Punkte kommen erst alle ~8 m, unter 1,9 km/h also seltener als alle 15 s */
+const WALK = ['wandern', 'bergwandern', 'klettersteig', 'schneeschuh', 'skitour'];
+/** So lange ohne Punkt bis zur Auto-Pause unterwegs (Nutzer 25.12.: zu Fuß 30 statt 15 s – langsames Gehen galt als Pause); Laufen und Rad 15 s.
+ *  Nur die laufende Anzeige: beim nächsten Punkt rechnet `movingStep` wie bisher (ab 15 s unter der Schwelle), Bewegungszeit und Schnitt bleiben gleich. */
+export const pauseGap = (sport?: string) => (sport && WALK.includes(sport) ? 30_000 : PAUSE_GAP);
 /** Ab diesem GPS-Tempo (m/s) fährt/geht man sicher – darunter meldet GPS auch im Stand etwas. */
 const SURE_GO = 0.8;
 /** Meldet das Handy klar Tempo? Gilt auch bei Messungen, die für einen Punkt zu ungenau sind (Nutzer 24.12.: beim Radfahren stand die Figur). */
@@ -32,7 +37,7 @@ type P = { lat: number; lng: number; time: number; seg?: boolean };
 export function restSpeed(sport?: string): number {
   if (sport === 'laufen') return 0.89;
   if (sport === 'rad' || sport === 'mtb' || sport === 'rennrad') return 0.9;
-  if (sport === 'wandern' || sport === 'bergwandern' || sport === 'klettersteig' || sport === 'schneeschuh' || sport === 'skitour') return 0.3;
+  if (sport && WALK.includes(sport)) return 0.3;
   return 0.5;
 }
 

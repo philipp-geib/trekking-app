@@ -84,7 +84,15 @@ export const sayShortcut = (skipped: number): Spoken =>
 export const sayMore = (left: number): Spoken =>
   both((en) => (en ? `${spokenDist(left, en)} to go.` : `Noch ${spokenDist(left, en, false)} bis zum Ziel.`));
 
-/** Tour verlassen (Titel aus alertText, englisch übersetzt mitgegeben) */
+/** Überschrift der Abseits-Warnungen (lib/navigation `Alert`) – App und Hülle sagen dasselbe */
+export const OFF_TITLE = {
+  edge: { de: 'Am Rand des Bereichs', en: 'At the edge of the zone' },
+  off: { de: 'Tour verlassen', en: 'Leaving the tour' },
+  far: { de: 'Weit abseits der Tour', en: 'Far off the tour' },
+  reminder: { de: 'Immer noch abseits', en: 'Still off course' },
+} satisfies Record<string, Spoken>;
+
+/** Tour verlassen (Titel aus OFF_TITLE) */
 export const sayOff = (title: Spoken, dist: number): Spoken =>
   both((en) => (en ? `${title.en}. ${spokenDist(dist, en)} off the tour.` : `${title.de}. ${spokenDist(dist, en, false)} neben der Tour.`));
 
