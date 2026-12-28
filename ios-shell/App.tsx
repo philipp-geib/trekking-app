@@ -16,6 +16,7 @@ import type { ShouldStartLoadRequest, WebViewOpenWindowEvent } from 'react-nativ
 // Die Typen der WebView schneiden iOS/Android/Windows-Props zu „never“ – deshalb locker typisiert.
 const Web = WebView as unknown as React.ComponentType<Record<string, unknown> & { ref?: React.Ref<WebView> }>;
 import { bridge } from './src/bridge';
+import { darkReport, onDark, setDark, type DarkMsg } from './src/dark';
 import { checkExpiry, planExpiryNotes, setExpiryNotes } from './src/expiry';
 import { isEn, setLang } from './src/lang';
 import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg } from './src/guide';
@@ -194,6 +195,7 @@ function Shell() {
    *  noch einmal. Doppelte verwirft die Seite (älter als der letzte Punkt). */
   const flush = useCallback(() => {
     if (!ready.current) return;
+    darkReport(); // vor den Punkten: danach prüft die Seite wieder selbst
     const b = acks.current ? peekBuffer() : takeBuffer();
     if (b.length) inject(`window.__trekkingReplay && window.__trekkingReplay(${JSON.stringify(b)})`);
   }, [inject]);
@@ -236,6 +238,7 @@ function Shell() {
 
   useEffect(() => {
     setDeliver(sendGeo);
+    onDark((id, run) => inject(`window.__trekkingDark && window.__trekkingDark(${JSON.stringify(id)}, ${JSON.stringify(run)})`));
     checkExpiry();
     planExpiryNotes();
     if (ANDROID && canInstall()) void prepare(BUILD);
@@ -266,6 +269,7 @@ function Shell() {
     return () => {
       sub.remove();
       setDeliver(null);
+      onDark(null);
     };
   }, [sendGeo, flush, updateWatch, checkAlive, inject, checkGps]);
 
@@ -287,7 +291,7 @@ function Shell() {
       .catch(() => setStart('/'));
     const sub = Linking.addEventListener('url', ({ url }) => {
       const to = target(url);
-      if (to) inject(`location.assign(${JSON.stringify(to)})`);
+      if (to) inject(`(window.__trekkingOpen && window.__trekkingOpen(${JSON.stringify(to)})) || location.assign(${JSON.stringify(to)})`);
     });
     return () => sub.remove();
   }, [inject]);
@@ -395,6 +399,9 @@ function Shell() {
           break;
         case 'km':
           setKm(m as unknown as KmMsg);
+          break;
+        case 'dark':
+          setDark(m as unknown as DarkMsg);
           break;
         case 'workout':
           setWorkout(m as unknown as WorkoutMsg);

@@ -3,11 +3,13 @@
 // Dieselbe Rechnung füllt die Live-Aktivität auf dem Sperrbildschirm (src/activity.ts, nur iPhone), auch ohne Ansagen.
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
-import { distance, type LatLng } from '../../app/src/lib/geo';
+import { cumulativeDistances, distance, matchRoute, type LatLng } from '../../app/src/lib/geo';
 import { initialNav, OFF_SHOW, step, type HintSettings, type NavState } from '../../app/src/lib/navigation';
 import { findBends, nextGuide, sampleRoute, type Bend, type Guide, type Samples } from '../../app/src/lib/turns';
 import { arriveStep, gateFor, lastPass, newGate, passAlong, ROUND_AT, type ArriveGate } from '../../app/src/lib/arriveGate';
-import { OFF_TITLE, SAY, sayMore, sayOff } from '../../app/src/lib/spoken';
+import { OFF_TITLE, SAY, sayMore, sayOff, sayTurnBack, sayWay } from '../../app/src/lib/spoken';
+import { turnStep, type TurnBack } from '../../app/src/lib/turnBack';
+import { wayStep, type SideLine, type WayRun } from '../../app/src/lib/wayRide';
 import { isFoot, type Sport } from '../../app/src/lib/sport';
 import { isShortLap } from '../../app/src/lib/lapRules';
 import { activityFree, activityGuide, activityOff, activityPlus, activityStop, activityTour } from './activity';
@@ -32,11 +34,32 @@ export type NavMsg = {
   route?: { id: string; points: [number, number][]; cumulative: number[]; length: number; /** Stelle der Seite auf der Tour (m) */ along?: number | null; /** vor dem Neulegen des Wegs schon gegangen (m) */ plus?: number } | null;
   /** Warnung „Tour verlassen“ wie in der App eingestellt (null = aus, fehlt = alte Seite); `say` = Ansagen an */
   warn?: (HintSettings & { say: boolean }) | null;
+  /** beim Verlassen „Umdrehen“ ansagen (app/src/lib/turnBack); fehlt = alte Seite, dann nur die Warnung ab der Grenze */
+  turn?: boolean;
+  /** andere Varianten der Etappe, auf die umgestellt werden darf (app/src/lib/wayLive) – ganzer Weg der Etappe */
+  ways?: { id: string; /** null = Hauptweg */ title: string | null; points: [number, number][] }[] | null;
+  /** Name des gewählten Wegs, null = Hauptweg */
+  wayTitle?: string | null;
 };
 
 /** Voreinstellung der App (lib/types `defaultSettings`) – für eine Seite, die ihre Einstellungen noch nicht mitschickt */
 const WARN: HintSettings = { tolerance: 300, edge: false, off: true, far: true, reminderMinutes: 5 };
 let warn: NavMsg['warn'];
+let turnOk: boolean | undefined;
+/** Tour verlassen – läuft auch mit, solange die App offen ist und selbst spricht (sonst käme es gesperrt noch einmal) */
+let turn: TurnBack | undefined;
+
+/** andere Wege der Etappe (Titel null = Hauptweg) */
+type Side = SideLine & { title: string | null };
+let sides: Side[] = [];
+let way: WayRun | undefined;
+/** Name des Wegs, nach dem gerade geführt wird */
+let title: string | null = null;
+/** … seine Kennung (null = Weg der Seite) und die Länge des Wegs der Seite */
+let wayId: string | null = null;
+let pageLen = 0;
+/** hier gesperrt umgestellt: die Seite weiß es noch nicht */
+let moved = false;
 
 /** Stelle auf der Tour `m` (m) bei der Messung `t`; `plus` = vor dem Neulegen des Wegs schon gegangen (m) */
 export type AlongMsg = { id: string; m: number; t: number; plus?: number };
@@ -58,6 +81,8 @@ let lastTime = 0;
 export const guideAlong = (routeId: string) => (nav && (nav.id === routeId || nav.id.startsWith(`${routeId}#`)) ? at.along ?? null : null);
 /** Stelle auf der Tour für die Ansagen der Einheit (src/workout.ts): wie in der App (hooks/useSessionCoach) nicht weit abseits, sonst null */
 export const guideOn = (routeId: string) => (nav?.id === routeId && at.status !== 'far' ? at.along ?? null : null);
+/** Stelle für die Warnung vor Dunkelheit (src/dark.ts): `len` = Länge des Wegs der Seite, `way` = gesperrt gewählter Weg, `done` = am Ziel oder noch auf dem Weg zum Start */
+export const guideNow = () => (nav ? { id: nav.id, len: pageLen, way: wayId, along: at.along, done: nav.gate.arrived || !!at.approach } : null);
 let saidAt = 0;
 /** wann die Hülle zuletzt etwas angesagt hat (ms) – der Coach hält Abstand zum Abbiegen */
 export const lastSaidAt = () => saidAt;
@@ -65,6 +90,7 @@ export const lastSaidAt = () => saidAt;
 export function setNav(m: NavMsg) {
   voiceId = m.voiceId;
   warn = m.warn;
+  turnOk = m.turn;
   if (!m.on) {
     nav = null;
     activityStop();
@@ -77,7 +103,8 @@ export function setNav(m: NavMsg) {
     nav = null;
     return;
   }
-  if (nav?.id === m.route.id) {
+  // gesperrt auf eine Variante umgestellt: meldet die Seite danach ihren Weg, gilt der
+  if (nav?.id === m.route.id && !(moved && Math.abs(nav.length - m.route.length) >= 1)) {
     nav.voice = m.voice !== false;
     nav.en = m.lang === 'en';
     nav.fast = FAST.includes(m.sport ?? '');
@@ -86,6 +113,12 @@ export function setNav(m: NavMsg) {
   }
   const points = m.route.points.map(([lat, lng]) => ({ lat, lng }));
   const samples = sampleRoute(points, m.route.cumulative);
+  sides = (m.ways ?? []).map((w) => sideLine(w.id, w.title, w.points.map(([lat, lng]) => ({ lat, lng }))));
+  way = undefined;
+  title = m.wayTitle ?? null;
+  wayId = null;
+  pageLen = m.route.length;
+  moved = false;
   nav = {
     id: m.route.id, points, cumulative: m.route.cumulative, length: m.route.length, samples, bends: findBends(samples), voice: m.voice !== false, en: m.lang === 'en', fast: FAST.includes(m.sport ?? ''),
     // Ankunft wie in der App (lib/arriveGate): Radius 40 m zu Fuß, sonst 80 m
@@ -95,6 +128,7 @@ export function setNav(m: NavMsg) {
     short: isShortLap({ points, length: m.route.length }, m.sport as Sport | undefined),
   };
   said.clear();
+  turn = undefined;
   activityPlus(m.route.plus ?? 0);
   // mitten auf der Tour (Punkt eingebaut, App neu gestartet): dort weiter, nicht vom Start aus suchen (Hin- und Rückweg auf demselben Pfad)
   const along = m.route.along ?? 0;
@@ -102,6 +136,25 @@ export function setNav(m: NavMsg) {
   const g = nextGuide(samples, nav.bends, [], along, nav.length);
   activityGuide(g, phrase(g, nav.en), along, nav.length, 0, nav.en, false);
   audio();
+}
+
+/** Kennung des Wegs der Seite, solange gesperrt ein anderer gilt */
+const PAGE = 'seite';
+const sideLine = (id: string, title: string | null, points: LatLng[]): Side => ({ id, title, points, cumulative: cumulativeDistances(points) });
+
+/** Gesperrt auf eine Variante gelaufen: ab hier nach ihr führen. Die Seite stellt beim Aufwachen mit denselben Punkten genauso um (lib/tracking) */
+function moveTo(n: Nav, to: Side, along: number): Nav {
+  const length = to.cumulative[to.cumulative.length - 1], samples = sampleRoute(to.points, to.cumulative);
+  sides = [...sides.filter((s) => s.id !== to.id), { id: wayId ?? PAGE, title, points: n.points, cumulative: n.cumulative }];
+  const g = n.gate, next: Nav = { ...n, points: to.points, cumulative: to.cumulative, length, samples, bends: findBends(samples), gate: { ...newGate(n.id, g.startedAt, length), left: g.left, out: g.out } };
+  title = to.title;
+  wayId = to.id === PAGE ? null : to.id;
+  said.clear();
+  way = undefined;
+  moved = true;
+  turn = { id: n.id, len: length, phase: 'on' };
+  at = { ...initialNav, along, peak: along };
+  return (nav = next);
 }
 
 let audioSet = false;
@@ -207,7 +260,7 @@ export function setAlong(a: AlongMsg | null | undefined) {
 
 /** Neuer Standort. `background` = Bildschirm aus bzw. App nicht offen → selbst ansagen. */
 export function guideStep(l: Loc, background: boolean) {
-  const n = nav;
+  let n = nav;
   if (!n) return;
   const speak = background && n.voice;
   const pos = { lat: l.coords.latitude, lng: l.coords.longitude };
@@ -219,15 +272,33 @@ export function guideStep(l: Loc, background: boolean) {
     if (distance(pos, n.points[n.points.length - 1]) > OFF_SHOW) activityFree();
     return;
   }
+  // auf einer Variante der Etappe: gleiche Regel wie in der App (lib/wayRide)
+  const here0 = { ...pos, accuracy: l.coords.accuracy, time: l.timestamp };
+  const off0 = sides.length && !at.approach ? matchRoute(pos, n.points, n.cumulative, at.along ?? 0)?.distance : undefined;
+  const w = off0 == null ? null : wayStep(way, n, sides, here0, off0, { foot: n.radius === 40 });
+  way = w?.state;
+  if (w?.hit) {
+    const to = sides.find((s) => s.id === w.hit!.id)!, t = sayWay(to.title);
+    n = moveTo(n, to, w.hit.along);
+    if (background && n.voice) say(en ? t.en : t.de, en);
+  }
   // ohne bisherige Stelle ab dem Start suchen (lib/navigation step): bei Runden liegt das Ende am Start – sonst stand die
   // Live-Aktivität nach 1 s auf „Ziel erreicht“, 0 m (Nutzer 16.12.)
   const r = step(at, { ...pos, accuracy: l.coords.accuracy, time: l.timestamp }, n, warn ?? WARN);
   if (!r.match) return;
   at = r.state;
   const off = at.distance ?? 0;
+  const told = turn?.told;
+  const tb = turnOk == null || (w?.hold && !w.hit) ? null : turnStep(turn, n, { ...pos, accuracy: l.coords.accuracy, time: l.timestamp }, off, { foot: n.radius === 40, allow: () => !!turnOk && !at.approach });
+  if (tb) turn = tb.state;
+  if (tb?.event && background && warn?.say && warn.off) {
+    const t = tb.event === 'back' ? SAY.back : sayTurnBack();
+    say(en ? t.en : t.de, en);
+  }
   // Warnung nur, wenn sie in der App an ist – mit deren Abstand, Texten und Erinnerung
   if (warn !== null && background && (warn ? warn.say : n.voice))
     for (const a of r.alerts) {
+      if ((a === 'off' || a === 'back') && (told || turn?.told)) continue; // schon gesagt (wie lib/tracking)
       const t = a === 'back' ? SAY.back : sayOff(OFF_TITLE[a], off);
       say(en ? t.en : t.de, en);
     }

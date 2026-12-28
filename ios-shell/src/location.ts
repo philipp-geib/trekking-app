@@ -8,13 +8,20 @@ import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 import { pressureAt, startBaro, stopBaro } from './baro';
 import { sensorsAt } from './ble';
+import { darkBackground, darkHost } from './dark';
 import { guideStep } from './guide';
 import { groupLiveBackground } from './groupLive';
+import { inboxNote } from './inbox';
 import { kmBackground } from './km';
 import { coachStep, workoutBackground } from './workout';
 
 export { TASK } from './task';
 import { TASK } from './task';
+
+darkHost({
+  away: () => AppState.currentState !== 'active',
+  note: (title, body) => void inboxNote({ id: 'dunkel', title, body, url: '/navigation' }).catch(() => undefined),
+});
 
 export type Loc = {
   timestamp: number;
@@ -102,6 +109,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ 
     buffer.push(l);
     save();
   }
+  if (!active) darkBackground();
   // Gruppentour: Position selbst teilen, solange die Web-App schläft (abwarten, damit iOS die Anfrage nicht einfriert)
   const end = data.locations[data.locations.length - 1];
   if (!active && end) await groupLiveBackground(plain(end));

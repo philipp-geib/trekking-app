@@ -92,15 +92,28 @@ export const alreadyWord = (s?: Sport) => `Schon ${movedWord(s).toLowerCase()}`;
 /** Geschätzte Zeit: „Gehzeit“ / „Laufzeit“ / „Fahrzeit“ */
 export const timeWord = (s?: Sport) => (s === 'laufen' || s === 'langlauf' ? 'Laufzeit' : isFoot(s) || s === 'skitour' ? 'Gehzeit' : 'Fahrzeit');
 /** Fahrrad-Sportarten (Wattmesser, Trittfrequenz) */
-export const isBike = (s?: Sport) => s === 'rad' || s === 'mtb' || s === 'rennrad';
+export const isBike = (s?: Ride) => s === 'rad' || s === 'mtb' || s === 'rennrad' || s === TRAILER;
 
 export const sportOf = (x?: { sport?: Sport } | null): Sport => (x?.sport && SPORTS[x.sport] ? x.sport : 'wandern');
 
+/** Radfahren mit Anhänger oder Lastenrad (Nutzer 27.12.): keine eigene Sportart, nur für Wegsuche und Zeit eine eigene Kennung. Gespeichert wird
+ *  Sportart `rad` + `trailer` (Tour, Einstellung); alles, was Wege oder Zeiten rechnet, bekommt `rideOf(…)`. */
+export const TRAILER = 'rad+anhaenger' as const;
+export type Ride = Sport | typeof TRAILER;
+export const rideWith = (sport: Sport, trailer?: boolean): Ride => (sport === 'rad' && trailer ? TRAILER : sport);
+export const rideOf = (x?: { sport?: Sport; trailer?: boolean } | null): Ride => rideWith(sportOf(x), x?.trailer);
+export const baseSport = (r: Ride): Sport => (r === TRAILER ? 'rad' : r);
+/** so gespeichert: Sportart und Schalter */
+export const rideFields = (r: Ride): { sport: Sport; trailer?: true } => (r === TRAILER ? { sport: 'rad', trailer: true } : { sport: r });
+/** mit Anhänger langsamer, vor allem bergauf (Anteil vom eigenen Tempo) */
+const TRAILER_FLAT = 0.85, TRAILER_UP = 0.6;
+
 /** Geschätzte Zeit in ms: Wandern nach DIN 33466, sonst Strecke / Tempo + Höhenmeter / Steigleistung. */
-export function moveTime(sport: Sport, meters: number, up: number, down: number, pace = 1): number {
-  const s = SPORTS[sport] ?? SPORTS.wandern;
+export function moveTime(ride: Ride, meters: number, up: number, down: number, pace = 1): number {
+  const s = SPORTS[baseSport(ride)] ?? SPORTS.wandern;
   if (!s.kmh) return hikingTime(meters, up, down, pace * (s.pace ?? 1));
-  const hours = meters / 1000 / s.kmh + up / (s.upPerHour ?? 600);
+  const [flat, hill] = ride === TRAILER ? [TRAILER_FLAT, TRAILER_UP] : [1, 1];
+  const hours = meters / 1000 / (s.kmh * flat) + up / ((s.upPerHour ?? 600) * hill);
   return (hours / pace) * 3600000;
 }
 
@@ -148,7 +161,8 @@ export const speedSource = (set: PaceSet, sport: Sport): 'own' | 'learned' | 'de
 export const speedOf = (set: PaceSet, sport: Sport) => set.speeds?.[sport] ?? learned[sport] ?? snap(sport, flatKmh(sport) * (set.pace ?? 1));
 
 /** Faktor auf die Standardzeit (für `moveTime`, Fortschritt, Coach) */
-export const paceOf = (set: PaceSet, sport: Sport) => {
+export const paceOf = (set: PaceSet, ride: Ride) => {
+  const sport = baseSport(ride);
   const v = set.speeds?.[sport] ?? learned[sport];
   return v ? v / flatKmh(sport) : set.pace ?? 1;
 };

@@ -9,7 +9,7 @@
 import { AppState } from 'react-native';
 import { guideOn, lastSaidAt, sayInBackground } from './guide';
 import type { Loc } from './location';
-import { coachNext, coachSkip, coachSpoke, gradeAt, newCoach, newStand, standStep, stillAt, type CoachPlan, type Stand } from '../../app/src/lib/sessionCoachRules';
+import { coachNext, coachSee, coachSkip, coachSpoke, eleOn, gradeAt, newCoach, newStand, standStep, stillAt, type CoachPlan, type Stand } from '../../app/src/lib/sessionCoachRules';
 
 type Cue = { at: number; text: string };
 /** `base` = Uhrzeit, zu der die Einheit ohne Stehen bei 0 stünde (Start + Pausen von Hand), `stood` = bisher gestandene Zeit */
@@ -99,7 +99,8 @@ export function coachStep(l: Loc, background: boolean) {
   if (wall - l.timestamp > STALE) return;
   const elapsed = wall - c.base - stand.held;
   const along = c.routeId ? guideOn(c.routeId) : null;
-  const now = { elapsed, along, kmh: speed != null && speed >= 0 ? speed * 3.6 : null, grade: gradeAt(c.profile, along) };
+  const now = { elapsed, along, kmh: speed != null && speed >= 0 ? speed * 3.6 : null, grade: gradeAt(c.profile, along), ele: eleOn(c.profile, along), hr: l.coords.hr, pw: l.coords.pw };
+  coachState = coachSee(c.plan, coachState, now);
   if (pageSpoke) {
     pageSpoke = false;
     coachState = coachSkip(c.plan, coachState, now);

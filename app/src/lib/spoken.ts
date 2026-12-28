@@ -96,6 +96,13 @@ export const OFF_TITLE = {
 export const sayOff = (title: Spoken, dist: number): Spoken =>
   both((en) => (en ? `${title.en}. ${spokenDist(dist, en)} off the tour.` : `${title.de}. ${spokenDist(dist, en, false)} neben der Tour.`));
 
+/** Gerade verlassen (lib/turnBack): was zu tun ist – der Abstand steht im Hinweis */
+export const sayTurnBack = (): Spoken => ({ de: `${OFF_TITLE.off.de}. Bitte umdrehen.`, en: 'You have left the tour. Please turn around.' });
+
+/** Auf eine Variante gelaufen, die App hat umgestellt (lib/wayLive); `null` = Hauptweg */
+export const sayWay = (title: string | null): Spoken =>
+  title == null ? { de: 'Weiter auf dem Hauptweg.', en: 'Continuing on the main route.' } : { de: `Neuer Weg: ${title}.`, en: `New route: ${title.replace(/^Variante über /, 'Variant via ').replace(/^Variante\b/, 'Variant')}.` };
+
 /** Abseits ohne Netz (Nutzer 14.12.): Abstand + warum nicht umgeplant wird */
 export const sayNoWay = (dist: number): Spoken =>
   both((en) =>
@@ -155,6 +162,9 @@ export const sayLap = (n: number, sec: number, faster: number | null, best: bool
 export const SAY = {
   back: { de: 'Zurück auf der Tour.', en: 'Back on the tour.' },
   rejoin: { de: 'Weg zurück zur Tour berechnet.', en: 'Found a way back to the tour.' },
+  stairs: { de: 'Achtung, Treppe auf dem Weg.', en: 'Careful, stairs on the way.' },
+  /** nach „Umdrehen“ weitergegangen (lib/turnBack) */
+  recalc: { de: 'Tour neu berechnet.', en: 'Tour recalculated.' },
   rejoinGoal: { de: 'Neuer Weg zum Ziel berechnet.', en: 'Found a new way to the destination.' },
   rejoinStart: { de: 'Weg zum Start der Tour berechnet.', en: 'Found a way to the start of the tour.' },
   rejoinBlock: { de: 'Weg gesperrt. Neuer Weg drumherum berechnet.', en: 'Way blocked. Found a way around.' },
