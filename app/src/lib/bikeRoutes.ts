@@ -4,12 +4,14 @@
 // mal ein ganz langes – wild“) **ein Netz statt je Route**: alle Wege aller Routen zusammen, geteilt an Abzweigen (wo Routen sich
 // treffen/trennen) und an Orten → jedes Stück liegt nur einmal auf der Karte, Name = Route mit dem größten Anteil (+ `also`).
 // Knotenpunkt-Netze (NL/BE/NRW, `network:type=node_network`) eigene Ebene: Stück = Verbindung zweier Knoten („12 → 34“).
-// Ohne Abhängigkeiten (Test); Laden in lib/bikeRoutesLoad.ts.
+// Hier Lesen, Ketten, Knotenpunkte und Namen; das Teilen in Abschnitte steht in lib/waySections.ts.
+// Ohne Abhängigkeiten (Test, Sammel-Aktion scripts/knoten); Laden in lib/bikeRoutesLoad.ts.
 import type { Way } from './planLegs';
 
-type P = [number, number]; // [lng, lat]
+export type P = [number, number]; // [lng, lat]
 export type BikeWay = { id: number; c: P[]; hw?: string; sf?: string };
-export type BikeRef = { id: number; name: string; ref?: string; net: string };
+/** `sym` = Wegzeichen aus OSM (`osmc:symbol`), fehlt bei Zellen aus älterem Vorrat */
+export type BikeRef = { id: number; name: string; ref?: string; net: string; sym?: string };
 export type BikeRel = BikeRef & { ways: number[] };
 export type BikePlace = { name: string; lat: number; lng: number; k: number };
 /** gemerkte Zelle: Routen, ihre Wege (nur die in der Zelle) und Orte */
@@ -23,6 +25,10 @@ export type BikeSection = {
   ref?: string;
   /** Netz der Route (icn = EuroVelo, ncn, rcn) */
   net?: string;
+  /** Wegzeichen (`osmc:symbol`) */
+  sym?: string;
+  /** noch nicht fertig: ein Ende hängt an Zellen, die noch nicht geladen sind (lib/waySections) */
+  open?: boolean;
   /** weitere Routen auf diesem Stück (≥ 30 %), z. B. EuroVelo auf der Vennbahn */
   also?: BikeRef[];
   /** Schlüssel (`routeKey`) aller Routen mit merklichem Anteil (≥ 15 %) – für den ganzen Verlauf einer Route (`courseOf`) */
@@ -42,17 +48,8 @@ export type BikeSection = {
 
 /** Ort: Stadt 3, Kleinstadt 2, Dorf 1 (größere Orte sind bessere Abschnittsenden) */
 const RANK: Record<string, number> = { city: 3, town: 2, village: 1 };
-/** Ort (Dorf) höchstens so weit neben dem Weg, um dort zu teilen (Kleinstadt/Stadt 1,5×) */
-const NEAR = 1200;
-/** Abschnitte zwischen Orten mindestens / höchstens so lang (m) – Nutzer 12.12.: „kleinere, sinnvolle Teile“, ohne Ort dazwischen gern länger */
-const MIN = 3000;
-const MAX = 12000;
-/** an Abzweigen nur teilen, wenn beide Teile mindestens so lang sind (in Städten liegen Abzweige dicht) */
-const JMIN = 700;
-/** einzelne kurze Stücke ohne Anschluss (Reste am Rand der geladenen Gegend) weglassen */
-const MIN_CHAIN = 1000;
 /** Lücken zwischen Wegenden bis dahin überbrücken (Kreisverkehre, Wege mit Abzweig in der Mitte) */
-const GAP = 40;
+export const GAP = 40;
 
 const R = 6371000;
 const RAD = Math.PI / 180;
@@ -76,7 +73,7 @@ export function parseBikeOverpass(json: unknown): BikeCell {
     if (e.type === 'relation') {
       const t = e.tags ?? {};
       const name = (t.name ?? t['name:de'] ?? t.ref ?? '').trim();
-      cur = name && t['network:type'] !== 'node_network' ? { id: e.id, name, ref: t.ref && t.ref !== name ? t.ref : undefined, net: t.network ?? '', ways: [] } : null;
+      cur = name && t['network:type'] !== 'node_network' ? { id: e.id, name, ref: t.ref && t.ref !== name ? t.ref : undefined, net: t.network ?? '', ...(t['osmc:symbol'] ? { sym: t['osmc:symbol'] } : {}), ways: [] } : null;
       if (cur) rels.push(cur);
     } else if (e.type === 'way' && cur) {
       cur.ways.push(e.id);
@@ -204,7 +201,7 @@ export function chainBikeWays(list: BikeWay[]): Chain[] {
   return out;
 }
 
-const cumOf = (c: P[]) => {
+export const cumOf = (c: P[]) => {
   const out = [0];
   for (let i = 1; i < c.length; i++) out.push(out[i - 1] + dist(c[i - 1], c[i]));
   return out;
@@ -224,333 +221,6 @@ export function sliceChain(ch: Chain, i: number, j: number): Chain {
     ways.push({ ...w, d: Math.round(m), end: b - i });
   }
   return { c, ways };
-}
-
-/** Stellen zum Teilen: Orte nah am Weg, je mindestens MIN auseinander, größere Orte bevorzugt; dazwischen höchstens MAX. */
-export function cutPoints(c: P[], places: BikePlace[]): { i: number; name: string }[] {
-  const cum = cumOf(c);
-  const len = cum[cum.length - 1];
-  // je Ort der nächste Punkt der Linie – nur Orte im Rechteck um die Linie, erst grob (jeder 8. Punkt), dann genau daneben
-  const near: { i: number; s: number; name: string; k: number }[] = [];
-  let w = Infinity, so = Infinity, e = -Infinity, no = -Infinity;
-  for (const p of c) (w = Math.min(w, p[0])), (e = Math.max(e, p[0])), (so = Math.min(so, p[1])), (no = Math.max(no, p[1]));
-  const pad = 0.03;
-  for (const pl of places) {
-    if (pl.lng < w - pad * 1.6 || pl.lng > e + pad * 1.6 || pl.lat < so - pad || pl.lat > no + pad) continue;
-    const q: P = [pl.lng, pl.lat];
-    let best = Infinity, bi = -1;
-    for (let i = 0; i < c.length; i += 8) {
-      const m = dist(q, c[i]);
-      if (m < best) (best = m), (bi = i);
-    }
-    for (let i = Math.max(0, bi - 8); i <= Math.min(c.length - 1, bi + 8); i++) {
-      const m = dist(q, c[i]);
-      if (m < best) (best = m), (bi = i);
-    }
-    if (bi >= 0 && best <= NEAR * (pl.k >= 2 ? 1.5 : 1)) near.push({ i: bi, s: cum[bi], name: pl.name, k: pl.k });
-  }
-  near.sort((a, b) => a.s - b.s);
-  const out: { i: number; name: string }[] = [];
-  let last = 0;
-  for (let n = 0; n < near.length; n++) {
-    const p = near[n];
-    if (p.s - last < MIN || len - p.s < MIN / 2) continue;
-    // in den nächsten 4 km ein größerer Ort? dann lieber dort (solange es nicht zu lang wird)
-    const better = near.slice(n + 1).find((q) => q.s - p.s <= 4000 && q.k > p.k && q.s - last <= MAX && len - q.s >= MIN / 2);
-    const pick = better ?? p;
-    out.push({ i: pick.i, name: pick.name });
-    last = pick.s;
-    if (better) n = near.indexOf(better);
-  }
-  // zu lange Stücke ohne Ort gleichmäßig teilen
-  const bounds = [{ i: 0, name: '' }, ...out, { i: c.length - 1, name: '' }];
-  const full: { i: number; name: string }[] = [];
-  for (let k = 1; k < bounds.length; k++) {
-    const a = bounds[k - 1], b = bounds[k];
-    const span = cum[b.i] - cum[a.i];
-    const parts = Math.ceil(span / MAX);
-    for (let m = 1; m < parts; m++) {
-      const goal = cum[a.i] + (span * m) / parts;
-      let i = a.i;
-      while (i < b.i && cum[i] < goal) i++;
-      full.push({ i, name: '' });
-    }
-    if (k < bounds.length - 1) full.push(b);
-  }
-  return full;
-}
-
-/** nächster Ort zu einem Punkt (für Enden ohne Ort), höchstens 3 km */
-function placeNear(p: P, places: BikePlace[]): string | undefined {
-  let best = 3000, name: string | undefined;
-  for (const pl of places) {
-    const m = dist(p, [pl.lng, pl.lat]) / (1 + 0.25 * (pl.k - 1));
-    if (m < best) (best = m), (name = pl.name);
-  }
-  return name;
-}
-
-/** Titel-Route bevorzugt: eigene Namen (rcn „Vennbahn“) vor D-Routen und EuroVelo (die nennt `also`) */
-const NET_PREF: Record<string, number> = { lcn: 0, rcn: 0, ncn: 1, icn: 2, lwn: 0, rwn: 0, nwn: 1, iwn: 2 };
-
-type Strand = {
-  c: P[];
-  ways: Way[];
-  /** Routen je Eintrag in `ways` */
-  rels: number[][];
-  /** Punkt-Indizes, an denen geteilt werden darf (Abzweig oder Wechsel der Route) */
-  cuts: number[];
-  /** Enden ohne Anschluss */
-  dead: [boolean, boolean];
-};
-
-/**
- * Wege aller Routen als ein Netz: gleiche Punkte = ein Knoten (offene Enden ≤ GAP zusammengelegt, sonst ≤ 15 m an den nächsten Punkt eines
- * anderen Wegs), Wege an Abzweigen geteilt; Stränge laufen an Abzweigen so gerade wie möglich weiter, bevorzugt auf derselben Route.
- */
-export function bikeStrands(list: BikeWay[], relsOf: (way: number) => number[]): Strand[] {
-  const segs = list.filter((w) => w.c.length >= 2 && dist(w.c[0], w.c[w.c.length - 1]) + (w.c.length > 2 ? 2 : 0) > 1);
-  if (!segs.length) return [];
-  const key = (p: P) => `${p[0]},${p[1]}`;
-  const inc = new Map<string, number>();
-  const bump = (k: string, n: number) => inc.set(k, (inc.get(k) ?? 0) + n);
-  for (const w of segs) {
-    bump(key(w.c[0]), 1);
-    bump(key(w.c[w.c.length - 1]), 1);
-    for (let i = 1; i < w.c.length - 1; i++) bump(key(w.c[i]), 2);
-  }
-  const alias = new Map<string, string>();
-  const canon = (k: string) => {
-    let r = k;
-    while (alias.has(r)) r = alias.get(r)!;
-    return r;
-  };
-  // offene Enden (nur ein Weg dort)
-  const open: { k: string; p: P; w: number }[] = [];
-  segs.forEach((w, wi) => {
-    for (const p of [w.c[0], w.c[w.c.length - 1]]) if (inc.get(key(p)) === 1) open.push({ k: key(p), p, w: wi });
-  });
-  const pairs: [number, number, number][] = [];
-  for (let i = 0; i < open.length; i++)
-    for (let j = i + 1; j < open.length; j++) {
-      if (open[i].w === open[j].w || Math.abs(open[i].p[1] - open[j].p[1]) > 0.0005) continue;
-      const m = dist(open[i].p, open[j].p);
-      if (m <= GAP) pairs.push([m, i, j]);
-    }
-  pairs.sort((a, b) => a[0] - b[0]);
-  const used = new Set<number>();
-  for (const [, i, j] of pairs) {
-    if (used.has(i) || used.has(j)) continue;
-    used.add(i), used.add(j);
-    alias.set(open[i].k, open[j].k);
-  }
-  // übrige offene Enden an einen Punkt eines anderen Wegs ≤ 15 m (Radweg endet neben der Straße, auf der die Route weitergeht)
-  const rest = open.filter((_, i) => !used.has(i));
-  if (rest.length) {
-    const G = 0.0004;
-    const grid = new Map<string, { p: P; w: number }[]>();
-    const gk = (p: P) => `${Math.floor(p[0] / G)},${Math.floor(p[1] / G)}`;
-    segs.forEach((w, wi) => w.c.forEach((p) => (grid.get(gk(p)) ?? grid.set(gk(p), []).get(gk(p))!).push({ p, w: wi })));
-    for (const o of rest) {
-      const x = Math.floor(o.p[0] / G), y = Math.floor(o.p[1] / G);
-      let best = 15, to: P | null = null;
-      for (let dx = -1; dx <= 1; dx++)
-        for (let dy = -1; dy <= 1; dy++)
-          for (const q of grid.get(`${x + dx},${y + dy}`) ?? []) {
-            if (q.w === o.w) continue;
-            const m = dist(o.p, q.p);
-            if (m < best) (best = m), (to = q.p);
-          }
-      if (to && canon(key(to)) !== canon(o.k)) alias.set(o.k, key(to));
-    }
-  }
-  const cinc = new Map<string, number>();
-  for (const [k, n] of inc) cinc.set(canon(k), (cinc.get(canon(k)) ?? 0) + n);
-  const junction = (k: string) => (cinc.get(canon(k)) ?? 0) >= 3;
-
-  // Stücke zwischen Abzweigen
-  type Atom = { c: P[]; a: string; b: string; hw?: string; sf?: string; rels: number[] };
-  const atoms: Atom[] = [];
-  for (const w of segs) {
-    let from = 0;
-    for (let i = 1; i < w.c.length; i++) {
-      if (i < w.c.length - 1 && !junction(key(w.c[i]))) continue;
-      const c = w.c.slice(from, i + 1);
-      atoms.push({ c, a: canon(key(c[0])), b: canon(key(c[c.length - 1])), hw: w.hw, sf: w.sf, rels: relsOf(w.id) });
-      from = i;
-    }
-  }
-  // Enden: 2i = Anfang, 2i+1 = Ende von atoms[i]
-  const nodeOf = (e: number) => (e % 2 ? atoms[e >> 1].b : atoms[e >> 1].a);
-  const byNode = new Map<string, number[]>();
-  for (let e = 0; e < 2 * atoms.length; e++) (byNode.get(nodeOf(e)) ?? byNode.set(nodeOf(e), []).get(nodeOf(e))!).push(e);
-  const away = (e: number): P => {
-    const c = atoms[e >> 1].c;
-    const pts = e % 2 ? [...c].reverse() : c;
-    let k = 1;
-    while (k < pts.length - 1 && dist(pts[0], pts[k]) < 30) k++;
-    return [pts[k][0] - pts[0][0], pts[k][1] - pts[0][1]];
-  };
-  const angle = (a: P, b: P) => {
-    const cos = (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b) || 1);
-    return Math.acos(Math.max(-1, Math.min(1, cos)));
-  };
-  const shares = (x: number[], y: number[]) => x.some((r) => y.includes(r));
-  const link = new Map<number, number>();
-  for (const ends of byNode.values()) {
-    if (ends.length === 2) {
-      if (ends[0] !== ends[1]) link.set(ends[0], ends[1]), link.set(ends[1], ends[0]);
-      continue;
-    }
-    if (ends.length < 3) continue;
-    const cand: [number, number, number][] = [];
-    for (let i = 0; i < ends.length; i++)
-      for (let j = i + 1; j < ends.length; j++) {
-        if (ends[i] >> 1 === ends[j] >> 1) continue;
-        const same = shares(atoms[ends[i] >> 1].rels, atoms[ends[j] >> 1].rels);
-        const ang = angle(away(ends[i]), away(ends[j]));
-        // an Abzweigen nur weiter, wenn es nicht spitz zurückgeht; dieselbe Route darf enger abbiegen
-        if (ang < (same ? Math.PI / 3 : Math.PI / 2)) continue;
-        cand.push([ang + (same ? 0.6 : 0), ends[i], ends[j]]);
-      }
-    cand.sort((a, b) => b[0] - a[0]);
-    const free = new Set(ends);
-    for (const [, a, b] of cand) {
-      if (!free.has(a) || !free.has(b)) continue;
-      free.delete(a), free.delete(b);
-      link.set(a, b), link.set(b, a);
-    }
-  }
-  const deg = (k: string) => byNode.get(k)?.length ?? 0;
-  const seen = new Set<number>();
-  const out: Strand[] = [];
-  const walk = (startEnd: number) => {
-    const st: Strand = { c: [], ways: [], rels: [], cuts: [], dead: [deg(nodeOf(startEnd)) === 1, false] };
-    let e: number | undefined = startEnd;
-    let prev: number[] | null = null;
-    let lastNode = nodeOf(startEnd);
-    while (e != null && !seen.has(e >> 1)) {
-      const at = atoms[e >> 1];
-      seen.add(e >> 1);
-      const pts = e % 2 ? [...at.c].reverse() : at.c;
-      if (st.c.length) {
-        // Grenze: Abzweig (≥ 3 Wege) oder die Route wechselt ganz
-        const k = nodeOf(e);
-        if (deg(k) >= 3 || (prev && !shares(prev, at.rels))) st.cuts.push(st.c.length - 1);
-      }
-      const add = st.c.length && dist(st.c[st.c.length - 1], pts[0]) < 0.5 ? pts.slice(1) : pts;
-      st.c.push(...add);
-      st.ways.push({ d: 0, highway: at.hw ?? 'cycleway', ...(at.sf ? { surface: at.sf } : {}), end: st.c.length - 1 });
-      st.rels.push(at.rels);
-      prev = at.rels;
-      lastNode = nodeOf(e ^ 1);
-      e = link.get(e ^ 1);
-    }
-    st.dead[1] = deg(lastNode) === 1;
-    if (st.c.length >= 2) out.push(st);
-  };
-  for (let e = 0; e < 2 * atoms.length; e++) if (!link.has(e) && !seen.has(e >> 1)) walk(e);
-  for (let e = 0; e < 2 * atoms.length; e += 2) if (!seen.has(e >> 1)) walk(e);
-  for (const st of out) {
-    let from = 0;
-    for (const w of st.ways) {
-      let m = 0;
-      for (let k = from + 1; k <= w.end!; k++) m += dist(st.c[k - 1], st.c[k]);
-      w.d = Math.round(m);
-      from = w.end!;
-    }
-  }
-  return out;
-}
-
-const idOf = (a: P, b: P, len: number) => {
-  const [x, y] = [`${a[0].toFixed(3)},${a[1].toFixed(3)}`, `${b[0].toFixed(3)},${b[1].toFixed(3)}`].sort();
-  return `${x}:${y}:${Math.round(len / 100)}`;
-};
-
-/** Abschnitte des ganzen Netzes der geladenen Zellen (gleiche Route aus mehreren Zellen zusammengelegt, gemeinsame Wege nur einmal) */
-/** `foot`: Wanderwege (Abschnitte mit Wander-Symbol, Ids `h…`) */
-export function bikeSections(cells: BikeCell[], foot = false): BikeSection[] {
-  const ways = new Map<number, BikeWay>();
-  const rels = new Map<number, BikeRef>();
-  const relsOf = new Map<number, number[]>();
-  const places = new Map<string, BikePlace>();
-  for (const cell of cells) {
-    for (const w of cell.ways) if (!ways.has(w.id)) ways.set(w.id, w);
-    for (const r of cell.rels) {
-      if (!rels.has(r.id)) rels.set(r.id, { id: r.id, name: r.name, ref: r.ref, net: r.net });
-      for (const id of r.ways) {
-        const l = relsOf.get(id) ?? relsOf.set(id, []).get(id)!;
-        if (!l.includes(r.id)) l.push(r.id);
-      }
-    }
-    for (const p of cell.places) places.set(`${p.name}|${p.lat.toFixed(2)},${p.lng.toFixed(2)}`, p);
-  }
-  const pl = [...places.values()];
-  const list = [...ways.values()].filter((w) => relsOf.has(w.id));
-  const out: BikeSection[] = [];
-  for (const st of bikeStrands(list, (id) => relsOf.get(id) ?? [])) {
-    const cum = cumOf(st.c);
-    const len = cum[cum.length - 1];
-    if (len < MIN_CHAIN && st.dead[0] && st.dead[1]) continue;
-    // an Abzweigen teilen (beide Teile ≥ JMIN), dazwischen an Orten
-    const ends: { i: number; name: string }[] = [{ i: 0, name: '' }];
-    let last = 0;
-    const jc = st.cuts.filter((i) => {
-      if (cum[i] - last < JMIN || len - cum[i] < JMIN) return false;
-      last = cum[i];
-      return true;
-    });
-    for (const j of [...jc, st.c.length - 1]) {
-      const a = ends[ends.length - 1].i;
-      for (const p of cutPoints(st.c.slice(a, j + 1), pl)) ends.push({ i: a + p.i, name: p.name });
-      ends.push({ i: j, name: '' });
-    }
-    for (let k = 1; k < ends.length; k++) {
-      const a = ends[k - 1], b = ends[k];
-      if (b.i - a.i < 1) continue;
-      const length = cum[b.i] - cum[a.i];
-      if (length < 150) continue;
-      const s = sliceChain(st, a.i, b.i);
-      // Anteil je Route
-      const cov = new Map<number, number>();
-      let from = 0;
-      st.ways.forEach((w, n) => {
-        const x = Math.max(from, a.i), y = Math.min(w.end!, b.i);
-        from = w.end!;
-        if (y <= x) return;
-        const m = cum[y] - cum[x];
-        for (const r of st.rels[n]) cov.set(r, (cov.get(r) ?? 0) + m);
-      });
-      const max = Math.max(0, ...cov.values());
-      const order = [...cov.entries()].filter(([r]) => rels.has(r)).sort((x, y) => y[1] - x[1]);
-      const main = order
-        .filter(([, m]) => m >= 0.6 * max)
-        .sort((x, y) => (NET_PREF[rels.get(x[0])!.net] ?? 1) - (NET_PREF[rels.get(y[0])!.net] ?? 1) || y[1] - x[1])[0];
-      if (!main) continue;
-      const r = rels.get(main[0])!;
-      const also = order.filter(([id, m]) => id !== r.id && m >= 0.3 * length && rels.get(id)!.name !== r.name).map(([id]) => rels.get(id)!);
-      const on = [...new Set(order.filter(([, m]) => m >= 0.15 * length).map(([id]) => routeKey(rels.get(id)!)))];
-      const fromName = a.name || placeNear(s.c[0], pl);
-      const toName = b.name || placeNear(s.c[s.c.length - 1], pl);
-      out.push({
-        id: `${foot ? 'h' : ''}${idOf(s.c[0], s.c[s.c.length - 1], length)}`,
-        ...(foot ? { foot } : {}),
-        rel: r.id,
-        name: r.name,
-        ref: r.ref,
-        net: r.net,
-        ...(also.length ? { also } : {}),
-        ...(on.length > 1 ? { on } : {}),
-        from: fromName,
-        to: toName !== fromName ? toName : undefined,
-        coords: s.c,
-        ways: s.ways,
-        length,
-      });
-    }
-  }
-  return out;
 }
 
 // ——— Knotenpunkt-Netze (NL/BE/NRW …, Nutzer 12.12.: „als Option anzeigen“, Rad und Wandern) ———
@@ -612,7 +282,7 @@ export function parseKnotOverpass(json: unknown, tag = 'rcn_ref'): KnotCell | nu
 const KNOT_NEAR = 80;
 
 /** Verbindungen zwischen Knoten (je Relation ein Stück „12 → 34“) und die Knoten selbst */
-export function knotSections(cells: KnotCell[], foot = false): { secs: BikeSection[]; knots: Knot[] } {
+export function knotSections(cells: KnotCell[], foot = false, loaded?: ReadonlySet<string>): { secs: BikeSection[]; knots: Knot[] } {
   const ways = new Map<number, BikeWay>();
   const rels = new Map<number, Set<number>>();
   const knots = new Map<string, Knot>();
@@ -636,14 +306,14 @@ export function knotSections(cells: KnotCell[], foot = false): { secs: BikeSecti
   };
   const secs: BikeSection[] = [];
   for (const [id, set] of rels) {
-    const list = [...set].map((w) => ways.get(w)).filter((w): w is BikeWay => !!w);
+    const list = [...set].sort((x, y) => x - y).map((w) => ways.get(w)).filter((w): w is BikeWay => !!w);
     // hin und zurück getrennt gemappt (forward) → die längste Kette
     const ch = chainBikeWays(list).sort((x, y) => (y.ways.reduce((m, w) => m + w.d, 0) - x.ways.reduce((m, w) => m + w.d, 0)))[0];
     if (!ch) continue;
     const length = ch.ways.reduce((m, w) => m + w.d, 0);
     if (length < 100) continue;
     const a = near(ch.c[0]), b = near(ch.c[ch.c.length - 1]);
-    secs.push({ id: `${foot ? 'w' : 'k'}${id}`, rel: id, name: 'Knotenpunkte', knot: true, ...(foot ? { foot } : {}), from: a?.ref, to: b?.ref, coords: ch.c, ways: ch.ways, length });
+    secs.push({ id: `${foot ? 'w' : 'k'}${id}`, rel: id, name: 'Knotenpunkte', knot: true, ...(foot ? { foot } : {}), from: a?.ref, to: b?.ref, coords: ch.c, ways: ch.ways, length, ...(loaded && !ch.c.every((p) => loaded.has(`${Math.floor(p[1] / 0.25)},${Math.floor(p[0] / 0.25)}`)) ? { open: true } : {}) });
   }
   return { secs, knots: ks };
 }
@@ -674,10 +344,10 @@ export function routeLabel(r: { name: string; ref?: string; net?: string }): str
 }
 
 /** Routen auf einem Abschnitt zum Auswählen (Haupt-Route + `also`), je Route einmal */
-export function routesOn(s: Pick<BikeSection, 'rel' | 'name' | 'ref' | 'net' | 'also' | 'knot'>): BikeRef[] {
+export function routesOn(s: Pick<BikeSection, 'rel' | 'name' | 'ref' | 'net' | 'sym' | 'also' | 'knot'>): BikeRef[] {
   if (s.knot) return [];
   const seen = new Set<string>();
-  return [{ id: s.rel, name: s.name, ref: s.ref, net: s.net ?? '' }, ...(s.also ?? [])].filter((r) => !seen.has(routeKey(r)) && !!seen.add(routeKey(r)));
+  return [{ id: s.rel, name: s.name, ref: s.ref, net: s.net ?? '', ...(s.sym ? { sym: s.sym } : {}) }, ...(s.also ?? [])].filter((r) => !seen.has(routeKey(r)) && !!seen.add(routeKey(r)));
 }
 
 /** ganzer (geladener) Verlauf der Route `key` (`routeKey`): alle übrigen Abschnitte, auf denen sie läuft (Nutzer 15.12.: „ganzen Weg eingezeichnet“) */

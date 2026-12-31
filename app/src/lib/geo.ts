@@ -39,11 +39,12 @@ export function destination(from: LatLng, deg: number, meters: number): LatLng {
 }
 
 /** Kumulierte Strecke entlang einer Linie in Metern, ein Wert pro Punkt. */
-export function cumulativeDistances(points: LatLng[]): number[] {
+/** `ride` = Fahrt mit Bus, Bahn, Lift, Schiff direkt vor diesem Punkt (lib/moves): zählt nicht */
+export function cumulativeDistances(points: (LatLng & { ride?: string })[]): number[] {
   const out = new Array<number>(points.length);
   let sum = 0;
   for (let i = 0; i < points.length; i++) {
-    if (i > 0) sum += distance(points[i - 1], points[i]);
+    if (i > 0 && !points[i].ride) sum += distance(points[i - 1], points[i]);
     out[i] = sum;
   }
   return out;

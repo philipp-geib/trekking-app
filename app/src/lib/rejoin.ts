@@ -73,22 +73,29 @@ export function bestRejoin(options: { index: number; length: number | null }[], 
  * `goal` = führt direkt zum Ziel statt zurück auf die Tour. `at` = Stelle auf der Tour (m), an der man wieder einsteigt – das Stück der Tour
  * davor lässt man aus (Karte gestrichelt, lib/missedWay, Nutzer 27.12.). `block` = Weg um eine Sperre (lib/blocks).
  */
-export type Rejoin = { points: LatLng[]; cumulative: number[]; length: number; goal?: boolean; /** Weg zum Start der Tour */ start?: boolean; at?: number; block?: boolean };
+export type Rejoin = { points: LatLng[]; cumulative: number[]; length: number; goal?: boolean; /** Weg zum Start der Tour */ start?: boolean; at?: number; block?: boolean; /** Weg voraus aus den Kacheln (lib/wayAhead) */ near?: boolean; /** Tour gleich hinter dem Einstieg: damit der Hinweis dort schon „links“ sagt */ tail?: LatLng[] };
 
 export function makeRejoin(points: LatLng[], goal = false, start = false, at?: number, block = false): Rejoin {
   const cumulative = cumulativeDistances(points);
   return { points, cumulative, length: cumulative[cumulative.length - 1] ?? 0, ...(goal ? { goal } : {}), ...(start ? { start } : {}), ...(at != null ? { at } : {}), ...(block ? { block } : {}) };
 }
 
+/** Weg voraus zurück auf die Tour (lib/wayAhead, `tour.leave.ahead`) als Rückweg */
+export function aheadRejoin(a: { points: LatLng[]; at: number }, route: { points: LatLng[]; cumulative: number[]; length: number }): Rejoin {
+  const to = Math.min(route.length, a.at + 40);
+  return { ...makeRejoin(a.points, false, false, a.at), near: true, tail: [...route.points.filter((_, i) => route.cumulative[i] > a.at + 0.5 && route.cumulative[i] < to), pointAlong(route.points, route.cumulative, to)] };
+}
+
 /** Hinweis auf dem Rückweg: nächste Abzweigung bzw. „Zurück zur Tour“ mit Reststrecke; null = zu weit vom Rückweg weg. */
-const prepared = new WeakMap<Rejoin, { s: ReturnType<typeof sampleRoute>; bends: ReturnType<typeof findBends> }>();
+const prepared = new WeakMap<Rejoin, { s: ReturnType<typeof sampleRoute>; bends: ReturnType<typeof findBends>; length: number }>();
 
 function prep(r: Rejoin) {
   // Abtasten + Knicke je Rückweg einmal (vorher mit jeder GPS-Messung neu)
   let pre = prepared.get(r);
   if (!pre) {
-    const s = sampleRoute(r.points, r.cumulative);
-    prepared.set(r, (pre = { s, bends: findBends(s) }));
+    const points = r.tail ? [...r.points, ...r.tail] : r.points, cumulative = r.tail ? cumulativeDistances(points) : r.cumulative;
+    const s = sampleRoute(points, cumulative);
+    prepared.set(r, (pre = { s, bends: findBends(s), length: cumulative[cumulative.length - 1] ?? 0 }));
   }
   return pre;
 }
@@ -99,7 +106,7 @@ export function rejoinGuide(r: Rejoin, pos: LatLng, roads: LatLng[][] = []): (Gu
   const m = matchRoute(pos, r.points, r.cumulative);
   if (!m || m.distance > 80) return null;
   const pre = prep(r);
-  const g = nextGuide(pre.s, pre.bends, roads, m.along, r.length);
+  const g = nextGuide(pre.s, pre.bends, roads, m.along, pre.length);
   const left = Math.max(0, r.length - m.along);
   const to = toText(r);
   if (g.kind === 'finish' || g.kind === 'straight') return { ...g, kind: 'straight', dist: left, text: to[0].toUpperCase() + to.slice(1), icon: 'map-marker-path', left };
@@ -114,21 +121,21 @@ export function rejoinList(r: Rejoin, pos: LatLng): Guide[] | null {
   const m = matchRoute(pos, r.points, r.cumulative);
   if (!m || m.distance > 80) return null;
   const pre = prep(r);
-  const list = upcomingGuides(pre.s, pre.bends, [], m.along, r.length);
+  const list = upcomingGuides(pre.s, pre.bends, [], m.along, pre.length);
   const last = list[list.length - 1];
   if (!r.goal) {
     const to = toText(r);
-    list[list.length - 1] = { ...last, kind: 'straight', text: to[0].toUpperCase() + to.slice(1), icon: 'map-marker-path' };
+    list[list.length - 1] = { ...last, kind: 'straight', dist: Math.max(0, r.length - m.along), text: to[0].toUpperCase() + to.slice(1), icon: 'map-marker-path' };
   }
   return list;
 }
 
 /**
  * Nur der Teil des Rückwegs, der noch vor einem liegt (Nutzer 30.11.: Gelaufenes nicht mehr gestrichelt). `along` = Stelle auf dem Rückweg (m);
- * null, wenn kaum noch etwas übrig ist (< 20 m, man ist praktisch auf der Tour).
+ * null, wenn kaum noch etwas übrig ist (< `least` m, man ist praktisch auf der Tour). Der Weg voraus aus den Kacheln bleibt bis zum Einstieg stehen (Nutzer 29.12.).
  */
-export function rejoinAhead(r: Rejoin, along: number): LatLng[] | null {
-  if (r.length - along < 20) return null;
+export function rejoinAhead(r: Rejoin, along: number, least = r.near ? 2 : 20): LatLng[] | null {
+  if (r.length - along < least) return null;
   if (along <= 0) return r.points;
   const out = [pointAlong(r.points, r.cumulative, along)];
   r.points.forEach((p, i) => {

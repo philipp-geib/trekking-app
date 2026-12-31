@@ -8,7 +8,7 @@ export type TurnKind = 'slight' | 'turn' | 'sharp' | 'uturn' | 'curve' | 'finish
 export type Side = 'left' | 'right';
 
 /** Knick in der Route: `angle` mit Vorzeichen (+ = rechts) */
-export type Bend = { along: number; angle: number; at: LatLng };
+export type Bend = { along: number; angle: number; at: LatLng; /** Abzweigung (true) oder nur Kurve (false), vorab aus den Kacheln (`junctionsOf`); fehlt = unbekannt */ junction?: boolean };
 /** `ahead` = Weg geht (fast) geradeaus weiter, während die Route abbiegt */
 export type Branch = { along: number; side: Side | 'ahead'; rel: number };
 
@@ -319,8 +319,8 @@ export function routeBox(s: Samples, from: number, to: number, pad = 300): [numb
   return [w - dLng, so - dLat, e + dLng, n + dLat];
 }
 
-/** Knicke ab `along` als Hinweise (ohne Ziel/Geradeaus). */
-function* guidesFrom(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, range: number): Generator<Guide> {
+/** Knicke ab `along` als Hinweise (ohne Ziel/Geradeaus). `calm` = auf dem Rad: Kurven ohne Abzweigung gar nicht (Nutzer 30.12.; vor Abfahrten einmal, lib/descentSay) */
+function* guidesFrom(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, range: number, calm: boolean): Generator<Guide> {
   const idx = Array.isArray(roads) ? null : roads;
   const list = idx ? idx.roads : (roads as LatLng[][]);
   const covered = (b: Bend) => {
@@ -341,12 +341,23 @@ function* guidesFrom(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, a
       const branches = idx ? once(collect(s, idx.touches, idx.grid, from, b.along + 20, idx.memo)) : findBranches(s, list, from, b.along + 20);
       const junction = branches.some((x) => Math.abs(x.along - b.along) <= 20);
       if (junction) kind = kindOf(b.angle);
-      else if (Math.abs(b.angle) >= 100) kind = 'curve';
+      else if (!calm && Math.abs(b.angle) >= 100) kind = 'curve';
+    } else if (b.junction != null) {
+      if (b.junction) kind = kindOf(b.angle);
+      else if (!calm && Math.abs(b.angle) >= 100) kind = 'curve';
     } else if (Math.abs(b.angle) >= 55) kind = kindOf(b.angle);
     if (!kind) continue;
     yield { kind, side, dist: b.along - along, along: b.along, text: guideText(kind, side), icon: icon(kind, side) };
     from = b.along + 12;
   }
+}
+
+/** Welche Knicke sind Abzweigungen, welche nur Kurven? Gleiche Frage wie in `guidesFrom`; ohne Wege in der Nähe fehlt der Knick (unbekannt). [Stelle, 1 | 0] */
+export function junctionsOf(s: Samples, bends: Bend[], roads: LatLng[][]): [number, 0 | 1][] {
+  return bends.flatMap((b): [number, 0 | 1][] => {
+    if (!roadsCover(roads, b.at)) return [];
+    return [[b.along, findBranches(s, roads, b.along - 20, b.along + 20).some((x) => Math.abs(x.along - b.along) <= 20) ? 1 : 0]];
+  });
 }
 
 const finish = (along: number, length: number): Guide => ({ kind: 'finish', dist: length - along, along: length, text: 'Ziel', icon: icon('finish') });
@@ -356,17 +367,17 @@ const finish = (along: number, length: number): Guide => ({ kind: 'finish', dist
  * seines Abschnitts gelten als „ohne Kacheln“).
  * Schaut höchstens `range` m voraus; sonst „Geradeaus“ bzw. „Ziel“.
  */
-export function nextGuide(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, length: number, range = 5000): Guide {
-  for (const g of guidesFrom(s, bends, roads, along, range)) return g;
+export function nextGuide(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, length: number, calm = false, range = 5000): Guide {
+  for (const g of guidesFrom(s, bends, roads, along, range, calm)) return g;
   const toEnd = length - along;
   if (toEnd <= range) return finish(along, length);
   return { kind: 'straight', dist: Math.min(range, toEnd), along: along + range, text: 'Der Tour folgen', icon: icon('straight') };
 }
 
 /** Alle Hinweise bis zum Ziel (Liste beim Antippen des Abbiegehinweises, wie Google Maps), höchstens `max`, letzter = Ziel. */
-export function upcomingGuides(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, length: number, max = 300): Guide[] {
+export function upcomingGuides(s: Samples, bends: Bend[], roads: LatLng[][] | RoadIndex, along: number, length: number, calm = false, max = 300): Guide[] {
   const out: Guide[] = [];
-  for (const g of guidesFrom(s, bends, roads, along, Infinity)) {
+  for (const g of guidesFrom(s, bends, roads, along, Infinity, calm)) {
     out.push(g);
     if (out.length >= max) return out;
   }

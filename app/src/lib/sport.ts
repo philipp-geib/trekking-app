@@ -87,6 +87,9 @@ export const kmVoiceSport = (s?: Sport) => s === 'wandern' || s === 'bergwandern
 /** Nutzer 19.12.: Wandern (auch Bergwandern, Klettersteig, Schneeschuh) „gewandert“, Laufen/Skitour/Langlauf „gelaufen“, sonst „gefahren“ */
 export const movedWord = (s?: Sport) =>
   isHike(s) || s === 'schneeschuh' ? 'Gewandert' : isFoot(s) || s === 'skitour' || s === 'langlauf' ? 'Gelaufen' : 'Gefahren';
+/** Überschrift der Gruppentour je Sportart (Nutzer 29.12.: „Gemeinsam fahren bei einer Bergwanderung seltsam“) – Wortwahl wie `movedWord`, auf Skiern bergauf und in der Loipe neutral */
+export const togetherWord = (s?: Sport) =>
+  isHike(s) || s === 'schneeschuh' ? 'Gemeinsam wandern' : isFoot(s) ? 'Gemeinsam laufen' : !s || s === 'skitour' || s === 'langlauf' ? 'Gemeinsam unterwegs' : 'Gemeinsam fahren';
 /** Überschrift für das Stück hinter dem Standort (Höhenprofil der Navigation) – gleiche Wortwahl wie `movedWord`, immer aus der aktuellen Sportart */
 export const alreadyWord = (s?: Sport) => `Schon ${movedWord(s).toLowerCase()}`;
 /** Geschätzte Zeit: „Gehzeit“ / „Laufzeit“ / „Fahrzeit“ */

@@ -19,7 +19,8 @@ import { bridge } from './src/bridge';
 import { darkReport, onDark, setDark, type DarkMsg } from './src/dark';
 import { checkExpiry, planExpiryNotes, setExpiryNotes } from './src/expiry';
 import { isEn, setLang } from './src/lang';
-import { deviceVoices, hush, sayFromPage, sayInBackground, setNav, type NavMsg } from './src/guide';
+import { deviceVoices, hush, sayFromPage, sayInBackground, setGuide, setNav, type NavMsg } from './src/guide';
+import { guideReport, type GuideMsg } from './src/same';
 import { clearGroupLive, setGroupLive } from './src/groupLive';
 import { clearKm, kmPaused, setKm, type KmMsg } from './src/km';
 import { clearWorkout, setWorkout, workoutPaused, type WorkoutMsg } from './src/workout';
@@ -195,6 +196,9 @@ function Shell() {
    *  noch einmal. Doppelte verwirft die Seite (älter als der letzte Punkt). */
   const flush = useCallback(() => {
     if (!ready.current) return;
+    // schon angesagte Abfahrten: vor den Punkten, sonst sagt die Seite sie noch einmal
+    const said = guideReport();
+    if (said) inject(`window.__trekkingSaid && window.__trekkingSaid(${JSON.stringify(said.trip)}, ${JSON.stringify(said.said)}, ${JSON.stringify(said.first)}, ${said.round})`);
     darkReport(); // vor den Punkten: danach prüft die Seite wieder selbst
     const b = acks.current ? peekBuffer() : takeBuffer();
     if (b.length) inject(`window.__trekkingReplay && window.__trekkingReplay(${JSON.stringify(b)})`);
@@ -402,6 +406,9 @@ function Shell() {
           break;
         case 'dark':
           setDark(m as unknown as DarkMsg);
+          break;
+        case 'guide':
+          setGuide(m as unknown as GuideMsg);
           break;
         case 'workout':
           setWorkout(m as unknown as WorkoutMsg);

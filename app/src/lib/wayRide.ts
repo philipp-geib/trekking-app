@@ -158,6 +158,7 @@ export function carryOver(tour: ActiveTour, nav: NavState, old: Line, next: Line
       gate: gate && gate.legs.length <= 1 ? { ...gate, routeId: next.id, len: next.length, hits: 0, firstHit: undefined } : undefined,
       routeAt: tour.routeAt && { ...tour.routeAt, along },
       detour: undefined,
+      leave: undefined,
     },
     nav: { status: 'on', along, peak: along, outsideCount: 0, ...(nav.approach ? { ...nav, along: 0, peak: 0 } : {}) },
   };

@@ -1,6 +1,6 @@
 // Unterwegs warnen, wenn das Tageslicht nicht reicht (Nutzer 27.12.: „unterwegs eine Warnung, wenn die Pausenzeit zu kurz wird für die Ankunft“). Rein, mit Test;
 // gerechnet und angesagt in lib/darkLive, gezeigt in components/nav/DarkCard; gesperrt rechnet die Hülle damit (ios-shell/src/dark.ts). Einmal bei weniger als dem Vorlauf (30 min), noch einmal, wenn die Ankunft ins Dunkle rutscht.
-import { distance, pointAlong, type LatLng } from './geo';
+import { distance, type LatLng } from './geo';
 import { climb } from './hiking';
 
 /** 1 = wird knapp, 2 = Ankunft im Dunkeln */
@@ -28,6 +28,12 @@ export const KNOWN_MS = 45 * MIN;
 export const HOLD = MIN;
 /** nach der ersten Warnung erst rot, wenn es wirklich im Dunkeln ist; Karte geht erst zu, wenn es deutlich reicht */
 const DEEPER = 5 * MIN, CLEAR = 15 * MIN;
+
+/** Schild nach dem Wegtippen (Nutzer 28.12.): schon gewarnt und immer noch knapp → Stufe jetzt; reicht es wieder deutlich → null. Auch wenn es schon dunkel ist. */
+export function darkChip(run: DarkRun | undefined, buffer: number, lead: number): DarkLevel | null {
+  if (!run?.told || run.open || buffer > lead + CLEAR) return null;
+  return buffer < 0 ? 2 : 1;
+}
 
 type In = { now: number; startedAt: number; walked: number; /** Ankunft (ms) */ arrival: number; /** dunkel ab (ms) */ dark: number; /** Vorlauf (ms) */ lead: number };
 
@@ -91,18 +97,6 @@ export function walkedBack(track: (LatLng & { ele?: number })[]): BackLine | nul
   const coords = line.map((p, i): [number, number, number | null] => [p.lng, p.lat, ele[i]]).reverse();
   const { up, down } = climb(coords.map((c) => c[2] ?? undefined));
   return { coords, length, up, down };
-}
-
-/** Hin und zurück auf demselben Weg: Stelle der Umkehr (m), sonst null */
-export function turnPoint(r: { points: LatLng[]; cumulative: number[]; length: number }): number | null {
-  const L = r.length;
-  if (r.points.length < 4 || L < 1000 || distance(r.points[0], r.points[r.points.length - 1]) > 200) return null;
-  let same = 0;
-  for (let i = 1; i <= 15; i++) {
-    const s = (L / 2) * (i / 16);
-    if (distance(pointAlong(r.points, r.cumulative, s), pointAlong(r.points, r.cumulative, L - s)) <= 40) same++;
-  }
-  return same >= 12 ? L / 2 : null;
 }
 
 export type DarkText = { title: string; sub: string; say: { de: string; en: string } };

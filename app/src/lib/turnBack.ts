@@ -27,10 +27,14 @@ export type TurnBack = {
   near?: number;
 };
 type Line = { id: string; length: number };
+/** was hier von lib/leaveWay `Leave` zählt (die Hülle hat nur lib/leaveBlind) */
+type Left = { left?: boolean; ahead?: unknown; lost?: boolean };
 type Fix = LatLng & { accuracy?: number | null; time: number };
 
 /** so weit (m) zusätzlich weitergegangen = will nicht umdrehen */
 export const goneLimit = (foot: boolean) => (foot ? 40 : 100);
+/** … wenn feststeht, dass man auf einem anderen Weg ist (lib/leaveWay, Nutzer 29.12.: „früher“) */
+export const goneSure = (foot: boolean) => (foot ? 25 : 60);
 /** abseits erst nach so vielen ms am Stück: ein einzelner GPS-Ausreißer zählt nie */
 const SURE = 3000;
 /** … bei grobem GPS bzw. ohne „Umdrehen“ (Start abseits, direkter Weg, Rast) wie bisher */
@@ -54,20 +58,22 @@ export const turnLeft = (near: number, now: number) => Math.max(0, near + STAND 
 
 /**
  * Ein Standort-Punkt; `off` = Abstand zur Tour (m), `allow` = „Umdrehen“ möglich (nicht: Weg zum Start, direkter Weg, Weg um eine Sperre/zurück läuft, Rast).
+ * `left` = auf einem anderen Weg unterwegs (lib/leaveWay): dann ist man auch dicht neben der Tour nicht zurück.
+ * `hold` = noch unklar, auf welchem Weg man ist: nicht auslösen, alles andere läuft weiter. `same` = laut Wegen auf der Tour bzw. in derselben Straße.
  * `event`: turn = gerade verlassen, back = nach „Umdrehen“ wieder auf der Tour.
  */
-export function turnStep(was: TurnBack | undefined, line: Line, fix: Fix, off: number | undefined, o: { foot: boolean; allow: () => boolean }): { state: TurnBack; event?: 'turn' | 'back' } {
+export function turnStep(was: TurnBack | undefined, line: Line, fix: Fix, off: number | undefined, o: { foot: boolean; allow: () => boolean; left?: boolean; hold?: boolean; same?: boolean }): { state: TurnBack; event?: 'turn' | 'back' } {
   const t: TurnBack = turnOn(was, line) ?? { id: line.id, len: line.length, phase: 'new' };
   if (off == null) return { state: t };
   const limit = offAt(fix.accuracy), good = fix.accuracy == null || fix.accuracy <= GOOD;
   const here = { lat: fix.lat, lng: fix.lng };
   const on = (): TurnBack => ({ id: t.id, len: t.len, phase: 'on', exit: here });
 
-  if (t.phase === 'go') return off <= BACK_AT ? { state: on(), ...(t.told ? { event: 'back' as const } : {}) } : { state: t };
+  if (t.phase === 'go') return off <= BACK_AT && !o.left ? { state: on(), ...(t.told ? { event: 'back' as const } : {}) } : { state: t };
 
   if (t.phase === 'turn') {
     // zurück: innerhalb der GPS-Genauigkeit (15–30 m), sonst bliebe der Hinweis bei grobem GPS auf dem Weg stehen
-    if (off <= limit / 2) return { state: on(), event: 'back' };
+    if (off <= (o.same ? limit : limit / 2) && !o.left) return { state: on(), event: 'back' };
     if (!o.allow()) return { state: giveUp(t, off, limit) };
     let { gone = 0, far, at = { ...here, off }, near = fix.time } = t;
     if (good) {
@@ -80,7 +86,7 @@ export function turnStep(was: TurnBack | undefined, line: Line, fix: Fix, off: n
         at = { ...here, off };
       }
       // Ausreißer: springt die nächste Messung zurück, zieht sie ihre Meter wieder ab
-      far = gone >= goneLimit(o.foot) ? far ?? fix.time : undefined;
+      far = gone >= (o.left ? goneSure : goneLimit)(o.foot) ? far ?? fix.time : undefined;
     }
     if ((far != null && fix.time - far >= SURE) || fix.time - near >= STAND) return { state: giveUp(t, off, limit) };
     return { state: { ...t, gone, far, at, near } };
@@ -88,6 +94,7 @@ export function turnStep(was: TurnBack | undefined, line: Line, fix: Fix, off: n
 
   // new | on
   if (off <= limit) return { state: on() };
+  if (o.hold && t.phase === 'on') return { state: { ...t, out: undefined } };
   const out = t.out ?? fix.time, ms = fix.time - out;
   if (t.phase === 'on' && o.allow()) {
     if (ms >= (good ? SURE : WAIT)) {
@@ -97,4 +104,17 @@ export function turnStep(was: TurnBack | undefined, line: Line, fix: Fix, off: n
     }
   } else if (ms >= WAIT) return { state: giveUp(t, 0, limit) };
   return { state: { ...t, out } };
+}
+
+/**
+ * Nach dem Einrasten: auf einem anderen Weg als der Tour (lib/leaveWay). Führt er gleich wieder auf sie → still dorthin (`go`, die Karte zeigt `leave.ahead`),
+ * sonst sofort „Umdrehen“. Wo es das nicht gibt (direkter Weg „Zu …“) → gleich neu berechnen.
+ */
+export function turnLeave(was: TurnBack | undefined, line: Line, leave: Left | null, fix: Fix, off: number, allow: () => boolean): { state: TurnBack; event?: 'turn' } | null {
+  const t = turnOn(was, line);
+  if (!t || !leave?.left || t.phase === 'new') return null;
+  if (leave.ahead) return t.phase === 'go' ? null : { state: { id: t.id, len: t.len, phase: 'go', told: t.told } };
+  if (t.phase === 'turn' || (t.phase === 'go' && (t.told || !leave.lost))) return null;
+  if (!allow()) return t.phase === 'go' ? null : { state: { id: t.id, len: t.len, phase: 'go' } };
+  return { state: { id: t.id, len: t.len, phase: 'turn', told: true, exit: t.exit, at: { lat: fix.lat, lng: fix.lng, off }, gone: 0, near: fix.time }, event: 'turn' };
 }

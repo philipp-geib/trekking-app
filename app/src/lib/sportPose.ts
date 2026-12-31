@@ -2,7 +2,7 @@
 // (Standbild derselben Figur, `SportGlyph`). Reine Geometrie: Phase 0…1 eines Bewegungszyklus → SVG-Pfade in einem 56×46-Feld.
 // Glieder sind sich verjüngende Formen (Oberschenkel dicker als Wade), Schuhe rollen ab (Ferse → Spitze),
 // Ausrüstung (Rad, Ski, Stöcke, Helm/Mütze, Rucksack) in zweiter Farbe. Fernes Bein/Arm als eigene, blassere Ebene.
-// Varianten vom Nutzer gewählt (21.11., Vorschau-Artifact A–E): Wandern mit Wald, Bergwandern steil über Felsstufen vor
+// Varianten vom Nutzer gewählt (21.11., Vorschau-Artifact A–E): Wandern mit Wald, Bergwandern über kniehohe Felsstufen vor
 // Gipfeln, Klettersteig an der Platte (Helm, Gurt, Karabiner am Seil), Laufen Tempo, Rad mit Packtaschen in Landschaft,
 // MTB Enduro bergauf, Rennrad Zeitfahrrad auf der Straße.
 import type { Sport } from './sport';
@@ -25,7 +25,7 @@ export const CYCLE: Record<Motion, number> = { walk: 1400, mountain: 1900, climb
 export const REST: Record<Motion, number> = { walk: 0.08, mountain: 0.08, climb: 0.22, run: 0.12, bike: 0.1, mtb: 0.1, road: 0.1, ski: 0, skitour: 0.1, telemark: 0, snowshoe: 0.08, nordic: 0.52 };
 
 /** Icon-Ausschnitt je Bewegung [x, y, Kante] (gemessen per getBBox, scripts/sport-icons/measure.js) */
-export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [6.3, 5.1, 37.9], mountain: [4.8, 3.3, 42.3], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [2.8, 1.6, 44.5], telemark: [8.2, 6.2, 38.4], snowshoe: [5.8, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
+export const ICON_BOX: Record<Motion, [number, number, number]> = /*ICON_BOX*/ { walk: [4.5, 3.6, 40], mountain: [2, 1.2, 45.6], climb: [6.6, -1.2, 46.9], run: [9, 6.2, 36.6], bike: [9.4, 4.8, 37.2], mtb: [3.1, 0.6, 48.5], road: [11.3, 10.3, 33.5], ski: [10.8, 7.8, 36.5], skitour: [9, 2.6, 49.6], telemark: [8.2, 6.2, 38.4], snowshoe: [5.8, 4.1, 40.1], nordic: [8.2, 4.9, 38.5] };
 
 export const GROUND = 41;
 
@@ -51,8 +51,8 @@ type Style = {
   step?: number;
 };
 const STYLE: Record<Motion, Style> = {
-  walk: { hat: 'cap', pack: 'day', scenes: ['trees', 'grass'] },
-  mountain: { hat: 'brim', pack: 'big', slope: -18, lean: 24, half: 4.4, poleFwd: 4.5, scenes: ['peaks', 'rocks'] },
+  walk: { hat: 'cap', pack: 'day', scenes: ['ridge', 'trees', 'grass'] },
+  mountain: { hat: 'brim', pack: 'big' },
   climb: { hat: 'climb', pack: 'day' },
   run: { hat: 'none', lean: 13, half: 1.15, scenes: ['wind'] },
   bike: { hat: 'helmet', panniers: true, scenes: ['hills', 'trees'] },
@@ -230,6 +230,8 @@ function ski(o: Out, x: number, y: number, back: number, front: number, far: boo
 
 /* Szenen (ziehen vorbei, Tempo = Boden in Einheiten je Zyklus) ---------------------------------- */
 
+/** Bergkette: Abstand und Höhe der Knicke */
+const RIDGE = [[0, 0], [8, 13], [13, 9], [21, 20], [29, 11], [35, 15], [44, 6], [52, 12], [60.01, 0]];
 function scenes(o: Out, speed: number) {
   const x0 = speed * TC;
   for (const s of O.scenes ?? []) {
@@ -254,30 +256,13 @@ function scenes(o: Out, speed: number) {
         const x = k * P - off + mod(k + n0, 3) * 1.3;
         scene(o, { d: `M${f(x - 1)} ${f(G + 0.4)}L${f(x - 0.4)} ${f(G - 1.5)}M${f(x)} ${f(G + 0.4)}L${f(x + 0.2)} ${f(G - 2.1)}M${f(x + 1)} ${f(G + 0.4)}L${f(x + 0.9)} ${f(G - 1.3)}`, w: 0.45, o: 0.4 });
       }
-    } else if (s === 'rocks') {
-      // Hang als Fläche bis zum unteren Rand (dreht mit), darauf einzelne Steine – Nutzer: Felsstufen-Band wirkte schief/unruhig
-      scene(o, { d: `M-30 ${f(G + 0.4)}H90V${f(G + 40)}H-30Z`, fill: true, o: 0.16 });
-      const P = 13;
-      const off = mod(x0, P);
-      // Index fest an der Welt (nicht an der Schleife) – sonst springen Bäume/Steine, wenn `off` umläuft
-      const n0 = Math.floor(x0 / P);
-      for (let k = -1; k < 7; k++) {
-        const x = k * P - off + mod(k + n0, 2) * 3;
-        const r = 1.2 + mod(k + n0, 3) * 0.4;
-        scene(o, { d: `M${f(x - r * 1.3)} ${f(G + 0.4)}Q${f(x - r)} ${f(G - r)} ${f(x + r * 0.2)} ${f(G - r * 0.9)}Q${f(x + r * 1.2)} ${f(G - r * 0.6)} ${f(x + r * 1.3)} ${f(G + 0.4)}Z`, fill: true, o: 0.3 });
-      }
-    } else if (s === 'peaks') {
-      // Gipfelkette weit hinten auf einer sanft steigenden Linie: zieht langsam schräg mit, als stiege die Kamera mit
-      // (Nutzer 30.11., Artefakt „Bergwandern-Figur“ Variante 2: waagerecht ziehende Gipfel liefen gegen den schrägen Hang).
-      // Grundlinie hängt nur an x → beim Umlauf kein Sprung.
+    } else if (s === 'ridge') {
+      // blasse Bergkette weit hinten, zieht langsam mit (Nutzer 30.12.); endet am Boden
       const P = 60;
-      const t = Math.tan(7 * RAD);
       const off = mod(x0 * 0.14, P);
-      const by = (xx: number) => G + 3 - (xx - 28) * t;
       for (let k = -1; k < 2; k++) {
         const x = k * P - off;
-        const pts = [[0, 0], [8, 13], [13, 9], [21, 20], [29, 11], [35, 15], [44, 6], [52, 12], [60, 0]].map(([dx, h]) => `${f(x + dx)} ${f(by(x + dx) - h)}`);
-        scene(o, { d: `M${f(x)} ${f(G + 30)}L${pts.join('L')}L${f(x + P)} ${f(G + 30)}Z`, fill: true, o: 0.12, bg: true });
+        scene(o, { d: `M${f(x)} ${f(G + 0.9)}L${RIDGE.map(([dx, h]) => `${f(x + dx)} ${f(G - 1.5 - h * 0.75)}`).join('L')}L${f(x + P)} ${f(G + 0.9)}Z`, fill: true, o: 0.09, bg: true });
       }
     } else if (s === 'hills') {
       const P = 48;
@@ -409,7 +394,6 @@ function footWalk(q: number, hx: number, half: number, stance: number): { ankle:
   const y0 = G - 1.3 - (O.shoe ? 0.6 : 0);
   const toeOff = O.shoe ? 22 : 30;
   const strike = -16;
-  const steep = (O.slope ?? 0) < -10 ? 1.4 : 0; // am steilen Hang Fuß höher heben
   let x: number;
   let y: number;
   let pitch: number;
@@ -421,13 +405,141 @@ function footWalk(q: number, hx: number, half: number, stance: number): { ankle:
   } else {
     const s = (q - stance) / (1 - stance);
     x = hx - half + 2 * half * smooth(s);
-    y = y0 - (2.0 + steep + (O.step ?? 0)) * Math.sin(Math.PI * s);
+    y = y0 - (2.0 + (O.step ?? 0)) * Math.sin(Math.PI * s);
     pitch = toeOff + (strike - toeOff) * smooth(s);
   }
   return { ankle: { x, y: y - lift(pitch) }, pitch };
 }
 
+/* Bergwandern: steil über kniehohe Felsstufen (Nutzer 30.12.) – jeder Fuß lässt eine Stufe aus, der Körper steigt gleichmäßig mit */
+const TREAD = 7;
+const RISE = 5.6;
+const STEP_STANCE = 0.6;
+/** Knöchel bezogen auf die Hüfte beim Aufsetzen */
+const LAND = { x: 4.6, y: 9.3 };
+/** feste Zufallszahl −1 … 1 je Stelle im Fels */
+const rnd = (n: number, k: number) => frac(Math.sin(n * 12.9898 + k * 78.233) * 43758.5453) * 2 - 1;
+const hold = (n: number) => ({ x: rnd(n, 1) * 0.9, y: rnd(n, 2) * 1.3 });
+/** Fuß (oder Stockspitze) t Zyklen nach dem Aufsetzen, bezogen auf die Hüfte */
+function footClimb(t: number, up: number): { x: number; y: number; s: number } {
+  const q = frac(t);
+  // Tritt n (jeder Fuß nimmt jeden zweiten) liegt mal höher, mal weiter vorn
+  const n = Math.round(2 * (TC + mod(t - TC + 0.25, 1) - 0.25 - q));
+  const [a, b] = [hold(n), hold(n + 2)];
+  const run = 2 * TREAD * STEP_STANCE;
+  const rise = 2 * RISE * STEP_STANCE;
+  if (q < STEP_STANCE) return { x: LAND.x + a.x - (run * q) / STEP_STANCE, y: LAND.y + a.y + (rise * q) / STEP_STANCE, s: -q / STEP_STANCE };
+  const s = (q - STEP_STANCE) / (1 - STEP_STANCE);
+  // erst hoch, dann nach vorn: das Knie kommt über die Stufe
+  const fx = smooth(clamp01((s - 0.12) / 0.88));
+  const fy = smooth(clamp01(s * 1.25));
+  return { x: LAND.x - run + run * fx + a.x + (b.x - a.x) * fx, y: LAND.y + rise - rise * fy + a.y + (b.y - a.y) * fy - up * Math.sin(Math.PI * s), s };
+}
+/** Gipfel weit hinten, unten genau an der Kante `edge`, damit nichts durch Fels oder Schnee scheint; `tilt` = Anstieg der Kette */
+function peaksAbove(o: Out, shift: number, tilt: number, edge: (x: number) => number) {
+  const P = 60;
+  const px = mod(shift, P);
+  const top = (x: number) => {
+    const u = mod(x + px, P);
+    const i = RIDGE.findIndex(([d]) => d > u) || 1;
+    const [a, b] = [RIDGE[i - 1], RIDGE[i]];
+    return G + 3 - (x - 28) * tilt - (a[1] + ((b[1] - a[1]) * (u - a[0])) / (b[0] - a[0])) * 1.15;
+  };
+  const xs = Array.from({ length: 131 }, (_, i) => i / 2 - 5);
+  scene(o, { d: `M${xs.map((x) => `${f(x)} ${f(Math.min(top(x), edge(x)))}`).join('L')}L${[...xs].reverse().map((x) => `${f(x)} ${f(edge(x))}`).join('L')}Z`, fill: true, o: 0.12, bg: true });
+}
+/** blasse Fichten am Hang */
+function firsOn(o: Out, shift: number, foot: (x: number) => number) {
+  const P = 21;
+  const off = mod(shift, P);
+  const n1 = Math.floor(shift / P);
+  for (let k = -1; k < 4; k++) {
+    const n = k + n1;
+    const h = 11 + mod(n, 3) * 3;
+    const x = k * P - off + 6 + mod(n, 2) * 6;
+    const y = foot(x);
+    scene(o, { d: `M${f(x)} ${f(y - h)}L${f(x + 3.2)} ${f(y - h * 0.45)}L${f(x + 1.8)} ${f(y - h * 0.45)}L${f(x + 4.2)} ${f(y)}L${f(x - 4.2)} ${f(y)}L${f(x - 1.8)} ${f(y - h * 0.45)}L${f(x - 3.2)} ${f(y - h * 0.45)}Z`, fill: true, o: 0.14, bg: true });
+  }
+}
+function stepper(p: number): Pose {
+  const o: Out = [];
+  const hip = { x: 22, y: 22.6 - 0.4 * Math.cos(2 * TAU * (p - 0.25)) };
+  const base = { x: 22, y: 22.6 };
+  const lean = 24 + 3 * Math.cos(2 * TAU * (p - 0.08));
+  const shoulder = at(hip, 11, 180 - lean);
+  // Gipfel und Bäume weit hinten ziehen mit
+  const slope = RISE / TREAD;
+  const line = (x: number) => base.y + LAND.y + 1.7 - (x - base.x - LAND.x - 0.8) * slope;
+  // Fels: trägt genau dort, wo ein Fuß aufsetzt; dazwischen jede Stelle anders (Nutzer: „nicht eine Treppe“)
+  const n0 = Math.floor(2 * TC) - 6;
+  const spot = (n: number) => ({ x: base.x + LAND.x + hold(n).x + (n - 2 * TC) * TREAD, y: base.y + LAND.y + 1.8 + hold(n).y - (n - 2 * TC) * RISE });
+  const ground: P[] = [];
+  for (let n = n0; n < n0 + 16; n++) {
+    const a = spot(n);
+    const b = spot(n + 1);
+    const w = b.x - a.x;
+    const h = b.y - a.y;
+    ground.push({ x: a.x - 1.5, y: a.y + 0.7 + 0.3 * rnd(n, 3) }, { x: a.x - 0.4, y: a.y }, { x: a.x + 2.5, y: a.y - 0.25 - 0.25 * rnd(n, 4) });
+    ground.push({ x: a.x + w * 0.52, y: a.y + h * (0.3 + 0.16 * rnd(n, 5)) }, { x: a.x + w * 0.66, y: a.y + h * (0.55 + 0.14 * rnd(n, 6)) });
+  }
+  const stair = (x: number) => {
+    const i = Math.max(1, ground.findIndex((g) => g.x > x));
+    const [a, b] = [ground[i - 1], ground[i]];
+    return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x || 1);
+  };
+  peaksAbove(o, 2 * TREAD * TC * 0.14, 0.3, stair);
+  firsOn(o, 2 * TREAD * TC * 0.4, (x) => line(x) + 1);
+  scene(o, { d: `M-20 120L${ground.map((g) => `${f(g.x)} ${f(g.y)}`).join('L')}L90 120Z`, fill: true, o: 0.34 });
+  const limb = (q: number, isFar: boolean) => {
+    const a = footClimb(q, 1.6);
+    const pitch = a.s < 0 ? (a.s < -0.7 ? 34 * smooth((-a.s - 0.7) / 0.3) : 0) : 34 * (1 - smooth(clamp01(a.s * 1.4))) - 8 * Math.sin(Math.PI * a.s);
+    leg(o, hip, { x: base.x + a.x, y: base.y + a.y - (pitch > 0 ? 2.2 * Math.sin(pitch * RAD) : 0) }, pitch, isFar, true);
+  };
+  const reach = (q: number, isFar: boolean) => {
+    const t = footClimb(q, 0.8);
+    const tip = { x: base.x + t.x + 3.4, y: base.y + t.y + 1.7 };
+    const hx = shoulder.x + 4.6 + 0.4 * (tip.x - base.x - 4);
+    const raw = { x: hx, y: tip.y - Math.sqrt(Math.max(1, 17.2 ** 2 - (hx - tip.x) ** 2)) };
+    const elbow = joint(shoulder, raw, 5.6, 5.4, -1);
+    const k = Math.hypot(raw.x - elbow.x, raw.y - elbow.y) || 1;
+    const hand = { x: elbow.x + ((raw.x - elbow.x) * 5.4) / k, y: elbow.y + ((raw.y - elbow.y) * 5.4) / k };
+    pole(o, hand, tip, isFar);
+    arm(o, shoulder, elbow, hand, isFar);
+  };
+  reach(p, true);
+  limb(p + 0.5, true);
+  pack(o, hip, shoulder, lean);
+  torso(o, hip, shoulder);
+  head(o, shoulder, lean, O.hat);
+  limb(p, false);
+  reach(p + 0.5, false);
+  return { shapes: o, rot: 0 };
+}
+
+/** Icon Wandern/Bergwandern: großer Schritt mit Stock vor dem Körper; am Berg hoher Tritt auf dem Fels unter dem Gipfel */
+function iconHiker(high: boolean): Pose {
+  const o: Out = [];
+  const hip = high ? { x: 20.5, y: 20.6 } : { x: 21.5, y: 24.2 };
+  const lean = high ? 21 : 5;
+  const shoulder = at(hip, 11, 180 - lean);
+  const elbow = at(shoulder, 5.6, high ? 34 : 24);
+  const hand = at(elbow, 5.2, high ? 104 : 98);
+  if (high) leg(o, hip, { x: 13.4, y: 34 }, 24, false, true);
+  else leg(o, hip, { x: 14.6, y: 38 }, 26, false, true);
+  pack(o, hip, shoulder, lean);
+  torso(o, hip, shoulder);
+  head(o, shoulder, lean, O.hat);
+  if (high) leg(o, hip, { x: 28, y: 27.2 }, -4, false, true);
+  else leg(o, hip, { x: 28.2, y: 39.4 }, -10, false, true);
+  arm(o, shoulder, elbow, hand, false);
+  o.push({ d: path({ x: hand.x - (high ? 0.2 : 0), y: hand.y - 3.4 }, high ? { x: hand.x + 1.2, y: 26.4 } : { x: hand.x + 0.9, y: G }), w: 1, gear: true, thin: true });
+  if (high) o.push({ d: 'M2.6 45Q1.4 45 2.2 44.1L9.6 38.2L17.2 37.3L20 34.8L22.4 34.1L24.3 30.8L31.6 30L38.4 19.4Q39.1 18.3 39.8 19.4L41.8 23.4L43.2 22.2Q43.9 21.7 44.1 22.6L47.6 43.9Q47.7 45 46.6 45Z', fill: true, gear: true });
+  return { shapes: o, rot: 0 };
+}
+
 function walker(p: number): Pose {
+  if (ICON && (O === STYLE.walk || O === STYLE.mountain)) return iconHiker(O === STYLE.mountain);
+  if (O === STYLE.mountain) return stepper(p);
   const o: Out = [];
   const hx = 25;
   const lean = O.lean ?? 5;
@@ -446,8 +558,7 @@ function walker(p: number): Pose {
   scenes(o, (2 * half) / stance);
   for (const k of O.scenes ?? []) if (k === 'snow' || k === 'flakes') snowScene(o, k, (2 * half) / stance, hx, half);
   iconExtras(o, hx - 11, hx + 13);
-  // Bergwandern ohne Schatten unter der Figur (Nutzer 30.11.)
-  if (O !== STYLE.mountain) shadow(o, hx + 1, 8);
+  shadow(o, hx + 1, 8);
   const fwd = O.poleFwd ?? 3;
   // ferne Seite; ferner Stock geht mit dem nahen Fuß
   const farFoot = footWalk(p + 0.5, hx, half, stance);
@@ -970,22 +1081,32 @@ function skitourer(p: number): Pose {
     const hand = at(elbow, 5.2, a + 38);
     return { elbow, hand };
   };
-  shadow(o, hx + 2, 11);
+  // Schneehang, dahinter Gipfel und Fichten (Nutzer 30.12.: „Skitour auch gerne mit Berg“)
+  const snow = (x: number) => 41.3 - (x - 28) * Math.tan(14 * RAD);
+  peaksAbove(o, 4 * half * TC * 0.14, 0.16, snow);
+  firsOn(o, 4 * half * TC * 0.4, (x) => snow(x) + 0.8);
+  scene(o, { d: `M-20 ${f(snow(-20))}L80 ${f(snow(80))}L80 120L-20 120Z`, fill: true, o: 0.2, bg: true });
+  // Icon: Hang mit Gipfel als Fläche, dafür nur ein Ski und ein Stock
+  if (ICON) scene(o, { d: 'M9.4 51.2Q8.2 51.2 9.2 50.4L12 48.7L44.6 40.6L49.8 26.6Q50.4 25.4 51.1 26.6L53.2 31.4L54.4 30.2Q55.1 29.7 55.3 30.6L59 50Q59.1 51.2 58 51.2Z', fill: true, bg: true, ic: true });
   const ff = foot(p + 0.5);
   const fa = armPose(-1);
-  ski(o, ff.toe.x - 1, ff.toe.y + 0.9, 9, 8, true);
-  pole(o, fa.hand, { x: fa.hand.x - 1.2, y: G }, true);
-  arm(o, shoulder, fa.elbow, fa.hand, true);
-  leg(o, hip, ff.ankle, ff.pitch, true, true);
+  if (!ICON) {
+    ski(o, ff.toe.x - 1, ff.toe.y + 0.9, 9, 8, true);
+    pole(o, fa.hand, { x: fa.hand.x - 1.2, y: G }, true);
+    arm(o, shoulder, fa.elbow, fa.hand, true);
+  }
+  leg(o, hip, ff.ankle, ff.pitch, !ICON, true);
   pack(o, hip, shoulder, lean);
   torso(o, hip, shoulder);
   head(o, shoulder, lean * 0.8, 'beanie');
   const nf = foot(p);
   ski(o, nf.toe.x - 1, nf.toe.y + 0.9, 9, 8, false);
   leg(o, hip, nf.ankle, nf.pitch, false, true);
-  const na = armPose(1);
+  // Icon: Arm vorn, Stock frei neben dem Bein
+  const ie = at(shoulder, 5.6, 40);
+  const na = ICON ? { elbow: ie, hand: at(ie, 5.2, 88) } : armPose(1);
   arm(o, shoulder, na.elbow, na.hand, false);
-  pole(o, na.hand, { x: na.hand.x - 1.2, y: G }, false);
+  pole(o, na.hand, { x: na.hand.x - (ICON ? 0.4 : 1.2), y: G - (ICON ? 2 : 0) }, false);
   return { shapes: o, rot: -14 };
 }
 

@@ -60,6 +60,12 @@ export const sayFinish = (dist: number | null): Spoken =>
 /** Falsche Richtung auf der Tour (lib/wrongWay) */
 export const sayWrongWay = (): Spoken => ({ de: 'Falsche Richtung. Bitte umdrehen.', en: 'Wrong direction. Please turn around.' });
 
+/** Anhänger: steile Stelle gleich voraus */
+export const saySteep = (dist: number, grade: number, down: boolean): Spoken => ({
+  de: `Achtung, in ${Math.max(10, Math.round(dist / 10) * 10)} Metern ${Math.round(grade)} Prozent ${down ? 'bergab. Langsam fahren oder absteigen.' : 'bergauf.'}`,
+  en: `Careful, in ${Math.max(10, Math.round(dist / 10) * 10)} meters ${Math.round(grade)} percent ${down ? 'downhill. Ride slowly or get off.' : 'uphill.'}`,
+});
+
 /** Anstieg voraus: Nummer i von n, Länge m, Höhenmeter, Ø % */
 export const sayClimbSoon = (dist: number, i: number, n: number, length: number, gain: number, grade: number): Spoken =>
   both((en) =>
@@ -162,6 +168,7 @@ export const sayLap = (n: number, sec: number, faster: number | null, best: bool
 export const SAY = {
   back: { de: 'Zurück auf der Tour.', en: 'Back on the tour.' },
   rejoin: { de: 'Weg zurück zur Tour berechnet.', en: 'Found a way back to the tour.' },
+  steepTour: { de: 'Achtung, gefährlich steile Stelle auf dem Weg. Mit Anhänger besser umplanen.', en: 'Careful, dangerously steep section on the way. With a trailer, better change the route.' },
   stairs: { de: 'Achtung, Treppe auf dem Weg.', en: 'Careful, stairs on the way.' },
   /** nach „Umdrehen“ weitergegangen (lib/turnBack) */
   recalc: { de: 'Tour neu berechnet.', en: 'Tour recalculated.' },
