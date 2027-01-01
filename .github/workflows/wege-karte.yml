@@ -1,0 +1,63 @@
+# Eigene Wege-Karte neu bauen und nach Cloudflare R2 legen. Vorerst nur von Hand, je Quartal erst, wenn die Karte live ist.
+# Braucht die Geheimnisse R2_KONTO, R2_SCHLUESSEL_ID, R2_SCHLUESSEL (Token nur für den Bucket trekking-karten, „Object Read & Write“).
+# Scheitert etwas, bleibt die bisherige Karte: das Verzeichnis wege.json wechselt erst ganz am Schluss.
+name: Wege-Karte
+on:
+  workflow_dispatch:
+    inputs:
+      trocken:
+        description: 'Nur bauen und prüfen, nichts hochladen (1)'
+        default: ''
+concurrency: wege-karte
+permissions:
+  contents: read
+jobs:
+  bau:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      KARTE: https://karten.my-trekking.de/wege.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: app/scripts/wege-karte
+      # falsche Schlüssel sofort merken, nicht erst nach einer Stunde Bau
+      - name: Zugang prüfen
+        if: ${{ !inputs.trocken }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SCHLUESSEL_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SCHLUESSEL }}
+          AWS_DEFAULT_REGION: auto
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_KONTO }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          echo ok > zugang.txt
+          aws s3 cp zugang.txt s3://trekking-karten/zugang.txt
+          aws s3 rm s3://trekking-karten/zugang.txt
+      - name: Werkzeuge
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          python3 -m venv venv && venv/bin/pip install -q tippecanoe==2.72.0 pmtiles==3.8.2 osmium
+          echo "$PWD/venv/bin" >> "$GITHUB_PATH"
+      - name: Bauen
+        run: df -h . && bash app/scripts/wege-karte/bau.sh wege && df -h .
+      - name: Prüfen
+        run: python3 app/scripts/wege-karte/pruefen.py wege "$KARTE"
+      - name: Hochladen
+        if: ${{ !inputs.trocken }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SCHLUESSEL_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SCHLUESSEL }}
+          AWS_DEFAULT_REGION: auto
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_KONTO }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          B=s3://trekking-karten
+          stand=$(jq -r .stand wege/wege.json)
+          bisher=$(curl -sf "$KARTE" | jq -r .stand || true)
+          aws s3 cp --recursive "wege/$stand" "$B/$stand" --content-type application/octet-stream --cache-control 'public, max-age=31536000, immutable'
+          aws s3 cp wege/wege.json "$B/wege.json" --content-type application/json --cache-control 'public, max-age=3600'
+          # der vorige Stand bleibt liegen, offene Apps lesen noch daraus; ältere weg
+          aws s3 ls "$B/" | awk '/PRE 20/{print $2}' | tr -d / | while read -r d; do
+            [ "$d" = "$stand" ] || [ "$d" = "$bisher" ] || aws s3 rm --recursive "$B/$d"
+          done
