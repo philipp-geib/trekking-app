@@ -11,6 +11,8 @@ on:
       - 'app/src/lib/bikeQueries.ts'
       - 'app/src/lib/bikeRoutes.ts'
       - '.github/workflows/knoten.yml'
+      - 'app/scripts/wege-karte/**'
+      - '.github/workflows/wege-karte.yml'
 permissions:
   contents: write
 jobs:
