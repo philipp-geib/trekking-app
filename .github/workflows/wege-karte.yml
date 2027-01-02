@@ -43,7 +43,7 @@ jobs:
       - name: Probelauf
         run: |
           set -euo pipefail
-          mkdir probe && curl -sfL -o probe/klein.osm.pbf https://ftp5.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/europe/liechtenstein-latest.osm.pbf
+          mkdir probe && curl -sfL -o probe/klein.osm.pbf https://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf
           echo 2000-01-01 > probe/klein.osm.pbf.stand
           EUROPA=$PWD/probe/klein.osm.pbf bash app/scripts/wege-karte/bau.sh probe/aus 33-22
           [ "$(stat -c %s probe/aus/2000-01-01/33-22.pmtiles)" -gt 50000 ]
